@@ -2,7 +2,7 @@
 
 ## 1. 这一阶段做什么
 
-安装 protoc-gen-go 插件，写出第一版 `user.proto`（只有消息和服务定义，还没有校验规则），配好 `buf.yaml` / `buf.gen.yaml`，用 buf 拉取依赖并生成 Go 代码到 `gen/go/`。
+安装 protoc-gen-go 与 protoc-gen-openapi 两个插件，写出第一版 `user.proto`（已带 `google.api.http` 注解，但还没有校验规则），配好 `buf.yaml` / `buf.gen.yaml`，用 buf 拉取依赖并生成 Go 代码到 `gen/go/`、OpenAPI 3 文档到 `gen/openapi/`。
 
 ## 2. 为什么要做
 
@@ -21,17 +21,25 @@ go install google.golang.org/protobuf/cmd/protoc-gen-go@latest
 
 > **用途**：`buf generate` 本身不会写 Go 代码，它读取 `buf.gen.yaml` 后调用名为 `protoc-gen-go` 的可执行文件干活。这个插件同样被安装到 `go env GOPATH` 的 `bin` 目录（本机 `D:\workData\go\bin`），请确保在 `PATH` 里。
 
+再安装 OpenAPI 文档插件：
+
+```powershell
+go install github.com/google/gnostic/cmd/protoc-gen-openapi@latest
+```
+
+> **用途**：`protoc-gen-openapi`（gnostic）读取 proto 里的 `google.api.http` 注解，输出 `gen/openapi/openapi.yaml`。它只产出文档、不生成 Go 代码；没有注解时输出会是空的 `paths: {}`。
+
 在项目根目录执行 buf 三连（都依赖网络，第一次最慢）：
 
 ```powershell
-# 1. 拉取 buf.yaml 里声明的远程依赖（buf.build/bufbuild/protovalidate），
+# 1. 拉取 buf.yaml 里声明的远程依赖（protovalidate 与 googleapis），
 #    并生成 buf.lock 锁定具体版本
 buf dep update
 
 # 2. 按 buf.yaml 的 lint 规则检查 proto 文件风格（无输出 = 通过）
 buf lint
 
-# 3. 按 buf.gen.yaml 的配置调用插件，生成 Go 代码到 gen/go/
+# 3. 按 buf.gen.yaml 的配置调用插件，生成 Go 代码与 OpenAPI 文档
 buf generate
 ```
 
@@ -43,6 +51,7 @@ go-api-template/buf.yaml
 go-api-template/buf.gen.yaml
 go-api-template/buf.lock          # buf dep update 自动生成
 go-api-template/gen/go/user/v1/user.pb.go   # buf generate 自动生成
+go-api-template/gen/openapi/openapi.yaml    # buf generate 自动生成（OpenAPI 3 文档）
 ```
 
 ## 5. 把什么代码写进去
@@ -57,6 +66,7 @@ syntax = "proto3";
 // 实际的 HTTP 路由由 internal/app/router.go 明确注册。
 package user.v1;
 
+import "google/api/annotations.proto";
 import "google/protobuf/empty.proto";
 import "google/protobuf/timestamp.proto";
 
@@ -130,15 +140,41 @@ message TokenResponse {
   User user = 2;
 }
 
+// UserService 提供 User 资源的标准方法，以及注册、登录、改密等动作。
+// 每个 RPC 的 google.api.http 注解只用于生成 OpenAPI 文档，运行时路由见 internal/app/router.go。
 service UserService {
-  rpc CreateUser(CreateUserRequest) returns (User);
-  rpc GetUser(GetUserRequest) returns (User);
-  rpc ListUsers(ListUsersRequest) returns (ListUsersResponse);
-  rpc UpdateUser(UpdateUserRequest) returns (User);
-  rpc DeleteUser(DeleteUserRequest) returns (google.protobuf.Empty);
-  rpc Register(RegisterRequest) returns (TokenResponse);
-  rpc Login(LoginRequest) returns (TokenResponse);
-  rpc ChangePassword(ChangePasswordRequest) returns (google.protobuf.Empty);
+  // CreateUser 在 users 集合中创建用户（公开接口）。
+  rpc CreateUser(CreateUserRequest) returns (User) {
+    option (google.api.http) = { post: "/api/v1/users" body: "*" };
+  }
+  // GetUser 按资源名 users/{id} 读取用户（需要登录）。
+  rpc GetUser(GetUserRequest) returns (User) {
+    option (google.api.http) = { get: "/api/v1/{name=users/*}" };
+  }
+  // ListUsers 分页列出用户，支持 email/displayName 过滤与 sort/desc 排序（需要登录）。
+  rpc ListUsers(ListUsersRequest) returns (ListUsersResponse) {
+    option (google.api.http) = { get: "/api/v1/users" };
+  }
+  // UpdateUser 更新用户的显示名；仅本人或管理员可操作。
+  rpc UpdateUser(UpdateUserRequest) returns (User) {
+    option (google.api.http) = { patch: "/api/v1/{name=users/*}" body: "*" };
+  }
+  // DeleteUser 删除用户；仅本人或管理员可操作。
+  rpc DeleteUser(DeleteUserRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = { delete: "/api/v1/{name=users/*}" };
+  }
+  // Register 注册新用户并直接返回 access token 与 refresh token。
+  rpc Register(RegisterRequest) returns (TokenResponse) {
+    option (google.api.http) = { post: "/api/v1/auth/register" body: "*" };
+  }
+  // Login 校验邮箱密码并返回一对新的 token。
+  rpc Login(LoginRequest) returns (TokenResponse) {
+    option (google.api.http) = { post: "/api/v1/auth/login" body: "*" };
+  }
+  // ChangePassword 修改本人密码，需要提供 currentPassword；仅本人可操作。
+  rpc ChangePassword(ChangePasswordRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = { post: "/api/v1/{name=users/*}/password" body: "*" };
+  }
 }
 ```
 
@@ -150,6 +186,8 @@ modules:
   - path: proto
 deps:
   - buf.build/bufbuild/protovalidate
+  # google/api/annotations.proto 来自 googleapis 模块
+  - buf.build/googleapis/googleapis
 lint:
   use:
     - STANDARD
@@ -173,6 +211,17 @@ plugins:
   - local: protoc-gen-go
     out: gen/go
     opt: paths=source_relative
+
+  # OpenAPI 3 文档：路径来自 proto 的 google.api.http 注解
+  # 需要 go install github.com/google/gnostic/cmd/protoc-gen-openapi@latest
+  - local: protoc-gen-openapi
+    out: gen/openapi
+    opt:
+      - naming=json
+      - fq_schema_naming=true
+      - title=go-api-template API
+      - version=0.1.0
+      - default_response=false
 ```
 
 ## 6. 解释关键代码
@@ -194,18 +243,30 @@ plugins:
 
 **buf 不认识 AIP，但它允许你声明例外**——排除三条、其余全保留，比干脆关掉 lint 好得多：消息字段命名、包版本后缀、import 规范等大量检查仍在生效。
 
-- **`deps: [buf.build/bufbuild/protovalidate]`**：声明本模块依赖 Buf Schema Registry 上的 protovalidate 模块（它提供 `buf/validate/validate.proto`）。本章生成的代码还没用到它，但第 [07](./07-protovalidate.md) 章 import 校验规则时就需要，且 `buf lint` 解析 import 也要它，所以现在就声明。
+- **`deps`**：声明本模块依赖 Buf Schema Registry 上的两个模块——`protovalidate`（提供 `buf/validate/validate.proto`）与 `googleapis`（提供 `google/api/annotations.proto`）。本章生成的代码还没用到校验规则，但第 [07](./07-protovalidate.md) 章 import 校验规则时就需要，且 `buf lint` 解析 import 也要它，所以现在就声明。
 - **`breaking: use: [FILE]`**：启用破坏性变更检查（对比旧版本，防止删字段/改编号），本教程不展开，知道有这层保险即可。
 
 ### buf.gen.yaml 与生成物
 
 - **`local: protoc-gen-go`**：使用第 3 节安装的本地插件。
 - **`out: gen/go` + `opt: paths=source_relative`**：生成代码输出到 `gen/go/`，并按 proto 文件自身的目录结构落盘（`proto/user/v1/user.proto` → `gen/go/user/v1/user.pb.go`）。这样 `go_package` 里的路径与磁盘路径一致，import 不混乱。
+- **`local: protoc-gen-openapi`**：第二个插件，输出 `gen/openapi/openapi.yaml`。各选项的作用：`naming=json` 让 schema 字段用 camelCase（与 protojson 响应一致）；`fq_schema_naming=true` 让 schema 名带包名（`user.v1.User`）；`title` / `version` 覆盖默认的 proto 文件名与 `version not set`；`default_response=false` 避免每个接口都挂一个 `google.rpc.Status` 错误体，因为本项目的错误格式是 `{"error": {"code", "message"}}`。
+- **不给 `protoc-gen-openapi` 传格式选项**：它只输出 YAML，固定命名 `openapi.yaml`。`output_format=yaml` 是 grpc-gateway 的 `protoc-gen-openapiv2` 才有的选项，换了插件后不适用。
 - **`buf.lock` 是什么**：`buf dep update` 生成的依赖锁文件，记录所依赖的远程模块在 BSR 上的具体 commit 和内容摘要，作用相当于 `go.sum`——保证任何人任何时候拉到的 protovalidate proto 内容完全一致。它与 `buf.yaml` 一起提交进仓库。
+
+### 为什么每个 RPC 都要带 `google.api.http` 注解
+
+`protoc-gen-openapi` 只认这个注解，它不会自己"猜"HTTP 路径：
+
+- 没有注解时，生成的文档里 `paths` 是空对象、`components.schemas` 也是空的，等于什么都没产出；
+- 有注解后，`{name=users/*}` 会被渲染成 `/api/v1/users/{user}`，正好对应 Gin 的 `/api/v1/users/:id`；
+- `body: "*"` 表示整个请求 message 作为 JSON 请求体；对于带路径参数的 `PATCH`，插件会把 `name` 从 body schema 里去掉，与 Handler"URL 覆盖 body 中 name"的行为一致。
+
+注解是**文档的输入**，不是运行时路由：`internal/app/router.go` 仍然是唯一真正注册路由的地方，改动路由时必须同步改注解并重新生成，否则文档会漂移。
 
 ### 为什么生成代码（gen/go）故意提交进仓库
 
-`.gitignore`（第 [01](./01-create-project.md) 章）里那句注释就是为它写的：提交生成代码后，clone 即编译，不强制每个使用者先装 buf；同时生成物只有 buf 版本这一个变量，review 时还能直接看到契约变化对生成代码的影响。主流 Go 项目（包括 etcd）大多也这么做。
+`.gitignore`（第 [01](./01-create-project.md) 章）里那句注释就是为它写的：提交生成代码后，clone 即编译，不强制每个使用者先装 buf；同时生成物只有 buf 版本这一个变量，review 时还能直接看到契约变化对生成代码的影响。主流 Go 项目（包括 etcd）大多也这么做。`gen/openapi/openapi.yaml` 同样提交：clone 后不用装插件也能直接查看接口文档。
 
 ### 与其他文件的关系
 
@@ -219,13 +280,16 @@ buf lint
 buf generate
 go build ./...
 Get-ChildItem gen/go -Recurse -File
+Get-ChildItem gen/openapi -Recurse -File
+Select-String -Path gen/openapi/openapi.yaml -Pattern '^openapi:|operationId'
 ```
 
 执行成功后你应该看到：
 
 - `buf lint` **没有任何输出**（buf 的约定：没有消息就是通过）；
-- `buf generate` 无报错，`Get-ChildItem` 显示 `gen/go/user/v1/user.pb.go`；
-- `go build ./...` 无输出——生成的 Go 代码能直接编译（此刻它只依赖已安装的 `google.golang.org/protobuf`）；
-- 项目根目录多了 `buf.lock`，打开能看到 `buf.build/bufbuild/protovalidate` 的 commit 与 digest。
+- `buf generate` 无报错，`Get-ChildItem` 显示 `gen/go/user/v1/user.pb.go` 与 `gen/openapi/openapi.yaml`；
+- `go build ./...` 无输出——生成的 Go 代码能直接编译（多了一个 `google.golang.org/genproto/googleapis/api/annotations` 的空导入，它随注解 import 一起出现）；
+- `openapi.yaml` 开头是 `openapi: 3.0.3`，并包含 `UserService_CreateUser` 等 operation；
+- 项目根目录多了 `buf.lock`，打开能看到 `buf.build/bufbuild/protovalidate` 与 `buf.build/googleapis/googleapis` 的 commit 与 digest。
 
-> **本阶段成果：** 契约文件、buf 配置、生成流水线全部就绪，`gen/go` 里有了第一份生成代码。下一章给契约加上请求校验规则，让 API 契约真正"活"起来。
+> **本阶段成果：** 契约文件、buf 配置、生成流水线全部就绪，`gen/go` 里有了第一份 Go 生成代码，`gen/openapi` 里有了 OpenAPI 3 文档。下一章给契约加上请求校验规则，让 API 契约真正"活"起来。

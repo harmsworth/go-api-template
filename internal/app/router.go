@@ -29,10 +29,15 @@ func NewRouter(h *user.Handler, auth gin.HandlerFunc) *gin.Engine {
 	// /api 前缀：为前后端共用域名留出隔离（静态站点走 /，API 走 /api/**）。
 	v1 := r.Group("/api/v1")
 
-	// 公开接口：创建、注册、登录。
+	// 公开接口：创建、注册、登录、刷新凭据、退出登录、密码重置。
+	// 刷新/退出/密码重置都不需要 access token（此时 access token 可能已过期）。
 	v1.POST("/users", h.CreateUser)
 	v1.POST("/auth/register", h.Register)
 	v1.POST("/auth/login", h.Login)
+	v1.POST("/auth/refresh", h.Refresh)
+	v1.POST("/auth/logout", h.Logout)
+	v1.POST("/auth/request-password-reset", h.RequestPasswordReset)
+	v1.POST("/auth/reset-password", h.ResetPassword)
 
 	// 受保护接口：需要 JWT。
 	protected := v1.Group("")

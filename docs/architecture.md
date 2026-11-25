@@ -17,8 +17,8 @@ Handler（internal/user/handler.go）
    ↓ 校验：protovalidate（规则声明在 proto/user/v1/user.proto）
    ↓ 调用 Service，把领域错误映射成 HTTP 状态码
 Service（internal/user/service.go）
-   ↓ 业务规则：注册/登录/改密/分页/密码哈希（bcrypt）
-   ↓ 依赖 Repository 接口 + TokenIssuer 接口
+   ↓ 业务规则：注册/登录/刷新凭据/改密/密码重置/分页过滤排序/密码哈希（bcrypt）
+   ↓ 依赖 Repository、RefreshTokenRepository、PasswordResetRepository、TokenIssuer、MailSender 接口
 Repository（internal/user/repository.go）
    ↓ 数据库读写，把 GORM/MySQL 错误翻译成领域错误
 GORM（internal/platform/database/mysql.go 提供连接）
@@ -27,7 +27,7 @@ MySQL
 ```
 
 依赖方向是单向的：`Handler → Service → Repository`。
-上层只依赖下层的**接口**（Repository、TokenIssuer），下层不知道上层的存在。
+上层只依赖下层的**接口**（Repository、RefreshTokenRepository、PasswordResetRepository、TokenIssuer、MailSender），下层不知道上层的存在。
 
 ## 2. Platform 能力
 
@@ -35,7 +35,8 @@ MySQL
 internal/platform/
 ├── config/    读 YAML 配置，只有 main.go 使用
 ├── database/  创建 *gorm.DB，只有 main.go 使用
-└── jwt/       签发/解析 token，被 Service（经 TokenIssuer 接口）和 Middleware 使用
+├── jwt/       签发/解析 access token，被 Service（经 TokenIssuer 接口）和 Middleware 使用
+└── mail/      发送邮件的最小接口实现；当前 LogSender 开发环境写日志，生产替换实现
 ```
 
 规则：业务 Feature（internal/user）不直接读配置、不自己连数据库，
@@ -74,9 +75,15 @@ Wire 解决的是"依赖图复杂到人工维护容易出错"的问题——本�
 - Gin 是 **HTTP Runtime**：路由在 `internal/app/router.go` 手动注册。
 - Handler 用 protojson 绑定请求、protovalidate 校验，然后把 proto 请求
   翻译成 Service 的普通 Go 函数调用；响应再把领域模型转回 proto 消息。
+- proto 的每个 RPC 还携带 `google.api.http` 注解，它只用于 `buf generate`
+  产出 `gen/openapi/openapi.yaml`（OpenAPI 3 文档），不参与运行时。
 
 没有引入 grpc-gateway：那是为了"gRPC 服务自动获得 HTTP 接口"，
-本项目没有 gRPC 服务，手动注册 8 条路由更直白。
+本项目没有 gRPC 服务，手动注册 12 条路由更直白。
+
+命名约定：JSON 字段与查询参数统一 camelCase（`pageSize` / `pageToken` / `displayName` / `sort` / `desc`）；
+`sort` 的**值**仍使用 proto 字段名（`display_name`、`create_time`），
+因为那是 `service.go` 白名单映射的排序键，与 JSON 命名无关。
 
 ## 7. HTTP 状态码约定
 
@@ -97,11 +104,15 @@ Wire 解决的是"依赖图复杂到人工维护容易出错"的问题——本�
 Repository / Service 返回领域错误（internal/user/errors.go 哨兵错误）
         ↓
 Handler 的 mapError 统一映射：
-  ErrUserNotFound       → 404 NOT_FOUND
-  ErrEmailAlreadyExists → 409 CONFLICT
-  ErrInvalidPassword    → 401 UNAUTHENTICATED
-  ErrInvalidPageToken   → 400 INVALID_ARGUMENT
-  其他                  → 500 INTERNAL（记录日志，不泄露内部细节）
+  ErrUserNotFound        → 404 NOT_FOUND
+  ErrEmailAlreadyExists  → 409 CONFLICT
+  ErrInvalidPassword     → 401 UNAUTHENTICATED
+  ErrInvalidPageToken    → 400 INVALID_ARGUMENT
+  ErrInvalidSort         → 400 INVALID_ARGUMENT
+  ErrPermissionDenied    → 403 PERMISSION_DENIED
+  ErrInvalidRefreshToken → 401 UNAUTHENTICATED
+  ErrInvalidResetToken   → 400 INVALID_ARGUMENT
+  其他                    → 500 INTERNAL（记录日志，不泄露内部细节）
         ↓
 统一错误 JSON：{"error": {"code": "...", "message": "..."}}
 ```

@@ -73,7 +73,7 @@ cmd/server/main.go
 //	启动 HTTP Server
 //
 // 注意：这里不会执行数据库 migration。
-// schema 变更必须显式执行 migrate（make migrate-up），见 docs/init/05-migrate.md。
+// schema 变更必须显式执行 migrate（make migrate-up），见 docs/level1/05-migrate.md。
 package main
 
 import (

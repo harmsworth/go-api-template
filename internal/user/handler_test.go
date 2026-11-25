@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -19,13 +20,18 @@ import (
 // newTestRouter 为 Handler 测试构建一个最小 Gin 引擎。
 // 路由和 app.NewRouter 保持一致；之所以不复用 app.NewRouter，
 // 是因为本测试在 user 包内，直接 import internal/app 会形成 import cycle。
-func newTestRouter(t *testing.T) (*gin.Engine, *fakeRepository) {
+//
+// 这里使用真实的 jwt.Manager，保证注册返回的 access token 能被 JWTAuth 解析。
+func newTestRouter(t *testing.T) (*gin.Engine, *testEnv) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 
 	repo := newFakeRepository()
+	refresh := newFakeRefreshTokenRepository()
+	reset := newFakePasswordResetRepository()
+	mail := &fakeMailSender{}
 	jwtManager := jwt.New("test-secret", time.Hour, "test")
-	svc := NewService(repo, jwtManager)
+	svc := NewService(repo, refresh, reset, jwtManager, mail, time.Hour)
 
 	h, err := NewHandler(svc)
 	if err != nil {
@@ -36,6 +42,10 @@ func newTestRouter(t *testing.T) (*gin.Engine, *fakeRepository) {
 	r.POST("/api/v1/users", h.CreateUser)
 	r.POST("/api/v1/auth/register", h.Register)
 	r.POST("/api/v1/auth/login", h.Login)
+	r.POST("/api/v1/auth/refresh", h.Refresh)
+	r.POST("/api/v1/auth/logout", h.Logout)
+	r.POST("/api/v1/auth/request-password-reset", h.RequestPasswordReset)
+	r.POST("/api/v1/auth/reset-password", h.ResetPassword)
 
 	auth := JWTAuth(jwtManager)
 	protected := r.Group("/api/v1")
@@ -48,7 +58,7 @@ func newTestRouter(t *testing.T) (*gin.Engine, *fakeRepository) {
 		protected.POST("/users/:id/password", h.ChangePassword)
 	}
 
-	return r, repo
+	return r, &testEnv{svc: svc, repo: repo, refresh: refresh, reset: reset, mail: mail}
 }
 
 // doJSON 发起一次测试请求并返回响应记录器。
@@ -97,6 +107,9 @@ func TestHandlerCreateUser(t *testing.T) {
 	if resp["email"] != "alice@example.com" {
 		t.Fatalf("email 应为 alice@example.com，实际 %v", resp["email"])
 	}
+	if resp["role"] != RoleUser {
+		t.Fatalf("新用户 role 应为 %q，实际 %v", RoleUser, resp["role"])
+	}
 }
 
 func TestHandlerCreateUserValidationFailed(t *testing.T) {
@@ -119,9 +132,9 @@ func TestHandlerCreateUserValidationFailed(t *testing.T) {
 }
 
 func TestHandlerAuthMiddleware(t *testing.T) {
-	r, repo := newTestRouter(t)
+	r, env := newTestRouter(t)
 
-	if err := repo.Create(context.Background(), &User{
+	if err := env.repo.Create(context.Background(), &User{
 		Email: "alice@example.com", PasswordHash: "fake-hash", DisplayName: "Alice",
 	}); err != nil {
 		t.Fatalf("准备数据失败: %v", err)
@@ -199,13 +212,16 @@ func TestHandlerLogin(t *testing.T) {
 	if resp["accessToken"] == "" {
 		t.Fatalf("响应应包含 accessToken，实际 %v", resp)
 	}
+	if resp["refreshToken"] == "" {
+		t.Fatalf("响应应包含 refreshToken，实际 %v", resp)
+	}
 }
 
 func TestHandlerListUsersPagination(t *testing.T) {
-	r, repo := newTestRouter(t)
+	r, env := newTestRouter(t)
 
 	for i := 1; i <= 3; i++ {
-		if err := repo.Create(context.Background(), &User{
+		if err := env.repo.Create(context.Background(), &User{
 			Email:        fmt.Sprintf("u%d@example.com", i),
 			PasswordHash: "fake-hash",
 			DisplayName:  fmt.Sprintf("U%d", i),
@@ -217,7 +233,7 @@ func TestHandlerListUsersPagination(t *testing.T) {
 	jm := jwt.New("test-secret", time.Hour, "test")
 	token, _ := jm.Issue(1)
 
-	w := doJSON(r, http.MethodGet, "/api/v1/users?page_size=2", token, "")
+	w := doJSON(r, http.MethodGet, "/api/v1/users?pageSize=2", token, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("状态码应为 200，实际 %d，body=%s", w.Code, w.Body.String())
 	}
@@ -229,16 +245,108 @@ func TestHandlerListUsersPagination(t *testing.T) {
 	if len(users) != 2 {
 		t.Fatalf("应返回 2 条，实际 %d", len(users))
 	}
-	if resp["nextPageToken"] == "" {
+	next, _ := resp["nextPageToken"].(string)
+	if next == "" {
 		t.Fatal("应有 nextPageToken")
+	}
+	if next == "2" {
+		t.Fatal("nextPageToken 必须是不透明令牌，不能是明文 offset")
+	}
+
+	// 跟进下一页，应返回最后 1 条且没有 nextPageToken。
+	w = doJSON(r, http.MethodGet, "/api/v1/users?pageSize=2&pageToken="+url.QueryEscape(next), token, "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("第二页状态码应为 200，实际 %d，body=%s", w.Code, w.Body.String())
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("第二页响应不是合法 JSON: %v", err)
+	}
+	users = resp["users"].([]any)
+	if len(users) != 1 {
+		t.Fatalf("第二页应返回 1 条，实际 %d", len(users))
+	}
+	if resp["nextPageToken"] != "" {
+		t.Fatalf("最后一页不应有 nextPageToken，实际 %v", resp["nextPageToken"])
 	}
 }
 
-// ---- 资源属主校验（授权） ----
+func TestHandlerListUsersFilterAndOrder(t *testing.T) {
+	r, env := newTestRouter(t)
 
-// registerForTest 走完整注册流程创建一个真实用户（含 bcrypt 哈希），返回其 accessToken。
+	for _, name := range []string{"Bravo", "Alpha", "Charlie"} {
+		if err := env.repo.Create(context.Background(), &User{
+			Email:        strings.ToLower(name) + "@example.com",
+			PasswordHash: "fake-hash",
+			DisplayName:  name,
+		}); err != nil {
+			t.Fatalf("准备数据失败: %v", err)
+		}
+	}
+
+	jm := jwt.New("test-secret", time.Hour, "test")
+	token, _ := jm.Issue(1)
+
+	w := doJSON(r, http.MethodGet, "/api/v1/users?displayName=Bravo", token, "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("过滤查询状态码应为 200，实际 %d，body=%s", w.Code, w.Body.String())
+	}
+	var resp map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("响应不是合法 JSON: %v", err)
+	}
+	users := resp["users"].([]any)
+	if len(users) != 1 {
+		t.Fatalf("过滤后应剩 1 条，实际 %d", len(users))
+	}
+
+	// 两个过滤参数同时传时按 AND 组合。
+	w = doJSON(r, http.MethodGet, "/api/v1/users?email=alpha%40example.com&displayName=Alpha", token, "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("AND 过滤状态码应为 200，实际 %d，body=%s", w.Code, w.Body.String())
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("响应不是合法 JSON: %v", err)
+	}
+	users = resp["users"].([]any)
+	if len(users) != 1 {
+		t.Fatalf("AND 过滤后应剩 1 条，实际 %d", len(users))
+	}
+
+	w = doJSON(r, http.MethodGet, "/api/v1/users?sort=email&desc=true", token, "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("排序查询状态码应为 200，实际 %d，body=%s", w.Code, w.Body.String())
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("响应不是合法 JSON: %v", err)
+	}
+	users = resp["users"].([]any)
+	first := users[0].(map[string]any)
+	if first["email"] != "charlie@example.com" {
+		t.Fatalf("email desc 第一条应是 charlie，实际 %v", first["email"])
+	}
+
+	// 非法 sort、非法 desc 值、非法 email 格式都应返回 400。
+	if w := doJSON(r, http.MethodGet, "/api/v1/users?sort=password", token, ""); w.Code != http.StatusBadRequest {
+		t.Fatalf("非法 sort 应为 400，实际 %d", w.Code)
+	}
+	if w := doJSON(r, http.MethodGet, "/api/v1/users?desc=maybe", token, ""); w.Code != http.StatusBadRequest {
+		t.Fatalf("非法 desc 应为 400，实际 %d", w.Code)
+	}
+	if w := doJSON(r, http.MethodGet, "/api/v1/users?email=not-an-email", token, ""); w.Code != http.StatusBadRequest {
+		t.Fatalf("非法 email 格式应为 400，实际 %d", w.Code)
+	}
+}
+
+// ---- 资源属主 / 管理员授权 ----
+
+type authTokens struct {
+	AccessToken  string `json:"accessToken"`
+	RefreshToken string `json:"refreshToken"`
+}
+
+// registerTokensForTest 走完整注册流程创建一个真实用户（含 bcrypt 哈希），返回双 token。
 // fakeRepository 的 ID 从 1 开始自增，所以按注册顺序依次是 users/1、users/2……
-func registerForTest(t *testing.T, r *gin.Engine, email, password, displayName string) string {
+func registerTokensForTest(t *testing.T, r *gin.Engine, email, password, displayName string) authTokens {
 	t.Helper()
 
 	w := doJSON(r, http.MethodPost, "/api/v1/auth/register", "",
@@ -246,22 +354,25 @@ func registerForTest(t *testing.T, r *gin.Engine, email, password, displayName s
 	if w.Code != http.StatusOK {
 		t.Fatalf("注册 %s 失败：状态码 %d，body=%s", email, w.Code, w.Body.String())
 	}
-	var resp struct {
-		AccessToken string `json:"accessToken"`
-	}
-	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+	var tokens authTokens
+	if err := json.Unmarshal(w.Body.Bytes(), &tokens); err != nil {
 		t.Fatalf("注册响应不是合法 JSON: %v", err)
 	}
-	if resp.AccessToken == "" {
-		t.Fatal("注册响应缺少 accessToken")
+	if tokens.AccessToken == "" || tokens.RefreshToken == "" {
+		t.Fatal("注册响应缺少 access/refresh token")
 	}
-	return resp.AccessToken
+	return tokens
+}
+
+func registerForTest(t *testing.T, r *gin.Engine, email, password, displayName string) string {
+	t.Helper()
+	return registerTokensForTest(t, r, email, password, displayName).AccessToken
 }
 
 // TestHandlerOwnershipAllowSelf 验证属主本人可以操作自己的资源：
 // 改昵称、改密码、删账号都应成功。
 func TestHandlerOwnershipAllowSelf(t *testing.T) {
-	r, repo := newTestRouter(t)
+	r, env := newTestRouter(t)
 	token := registerForTest(t, r, "owner@example.com", "password123", "Owner") // users/1
 
 	// 1. 改自己的昵称。
@@ -269,7 +380,7 @@ func TestHandlerOwnershipAllowSelf(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("改自己昵称应为 200，实际 %d，body=%s", w.Code, w.Body.String())
 	}
-	if u, err := repo.FindByID(context.Background(), 1); err != nil || u.DisplayName != "OwnerRenamed" {
+	if u, err := env.repo.FindByID(context.Background(), 1); err != nil || u.DisplayName != "OwnerRenamed" {
 		t.Fatalf("昵称应已更新为 OwnerRenamed，实际 %+v，err=%v", u, err)
 	}
 
@@ -279,7 +390,7 @@ func TestHandlerOwnershipAllowSelf(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("改自己密码应为 200，实际 %d，body=%s", w.Code, w.Body.String())
 	}
-	if u, err := repo.FindByID(context.Background(), 1); err != nil || !passwordMatches(u.PasswordHash, "newpassword456") {
+	if u, err := env.repo.FindByID(context.Background(), 1); err != nil || !passwordMatches(u.PasswordHash, "newpassword456") {
 		t.Fatalf("新密码应已生效，err=%v", err)
 	}
 
@@ -288,12 +399,12 @@ func TestHandlerOwnershipAllowSelf(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("删自己应为 200，实际 %d，body=%s", w.Code, w.Body.String())
 	}
-	if _, err := repo.FindByID(context.Background(), 1); !errors.Is(err, ErrUserNotFound) {
+	if _, err := env.repo.FindByID(context.Background(), 1); !errors.Is(err, ErrUserNotFound) {
 		t.Fatalf("用户 1 应已被删除，实际 err=%v", err)
 	}
 }
 
-// TestHandlerOwnershipDenyOthers 验证用户 1 无法操作 用户 2：
+// TestHandlerOwnershipDenyOthers 验证普通用户无法操作其他用户：
 // 三个写接口都返回 403 + PERMISSION_DENIED，且用户 2 的数据没有任何变化。
 func TestHandlerOwnershipDenyOthers(t *testing.T) {
 	cases := []struct {
@@ -312,7 +423,7 @@ func TestHandlerOwnershipDenyOthers(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			r, repo := newTestRouter(t)
+			r, env := newTestRouter(t)
 			token1 := registerForTest(t, r, "owner@example.com", "password123", "Owner") // users/1
 			registerForTest(t, r, "other@example.com", "password123", "Other")           // users/2
 
@@ -330,7 +441,7 @@ func TestHandlerOwnershipDenyOthers(t *testing.T) {
 			}
 
 			// 越权请求不能落库：用户 2 仍存在，昵称与密码都未变。
-			other, err := repo.FindByID(context.Background(), 2)
+			other, err := env.repo.FindByID(context.Background(), 2)
 			if err != nil {
 				t.Fatalf("用户 2 不应被删除: %v", err)
 			}
@@ -344,82 +455,36 @@ func TestHandlerOwnershipDenyOthers(t *testing.T) {
 	}
 }
 
-// spyService 在真实 Service 外面包一层计数，用来证明授权失败时根本没进入业务层。
-// 只覆盖三个受保护方法，其余方法通过嵌入的接口直接代理。
-type spyService struct {
-	Service
-	updateCalls         int
-	deleteCalls         int
-	changePasswordCalls int
-}
+// TestHandlerAdminCanOperateOthers 验证 admin 可以修改和删除其他用户，
+// 但仍然不能绕过 current_password 修改别人的密码。
+func TestHandlerAdminCanOperateOthers(t *testing.T) {
+	r, env := newTestRouter(t)
+	adminToken := registerForTest(t, r, "admin@example.com", "password123", "Admin") // users/1
+	registerForTest(t, r, "member@example.com", "password123", "Member")             // users/2
 
-func (s *spyService) UpdateUser(ctx context.Context, id int64, displayName string) (*User, error) {
-	s.updateCalls++
-	return s.Service.UpdateUser(ctx, id, displayName)
-}
+	// 直接把用户 1 提升为管理员（真实环境由运维执行 UPDATE）。
+	env.repo.users[1].Role = RoleAdmin
 
-func (s *spyService) DeleteUser(ctx context.Context, id int64) error {
-	s.deleteCalls++
-	return s.Service.DeleteUser(ctx, id)
-}
-
-func (s *spyService) ChangePassword(ctx context.Context, id int64, currentPassword, newPassword string) error {
-	s.changePasswordCalls++
-	return s.Service.ChangePassword(ctx, id, currentPassword, newPassword)
-}
-
-// TestHandlerOwnershipDoesNotReachService 直接验证“越权时没有调用 Service 方法”，
-// 而不是只看数据有没有被改动。
-func TestHandlerOwnershipDoesNotReachService(t *testing.T) {
-	gin.SetMode(gin.TestMode)
-
-	repo := newFakeRepository()
-	jm := jwt.New("test-secret", time.Hour, "test")
-	spy := &spyService{Service: NewService(repo, jm)}
-
-	h, err := NewHandler(spy)
-	if err != nil {
-		t.Fatalf("初始化 Handler 失败: %v", err)
+	w := doJSON(r, http.MethodPatch, "/api/v1/users/2", adminToken, `{"displayName":"RenamedByAdmin"}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("管理员改他人昵称应为 200，实际 %d，body=%s", w.Code, w.Body.String())
+	}
+	if u, _ := env.repo.FindByID(context.Background(), 2); u.DisplayName != "RenamedByAdmin" {
+		t.Fatalf("管理员修改应生效，实际 %q", u.DisplayName)
 	}
 
-	r := gin.New()
-	auth := JWTAuth(jm)
-	protected := r.Group("/api/v1")
-	protected.Use(auth)
-	{
-		protected.PATCH("/users/:id", h.UpdateUser)
-		protected.DELETE("/users/:id", h.DeleteUser)
-		protected.POST("/users/:id/password", h.ChangePassword)
+	w = doJSON(r, http.MethodPost, "/api/v1/users/2/password", adminToken,
+		`{"currentPassword":"password123","newPassword":"newpassword456"}`)
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("管理员改他人密码应为 403，实际 %d，body=%s", w.Code, w.Body.String())
 	}
 
-	ctx := context.Background()
-	if err := repo.Create(ctx, &User{Email: "a@example.com", PasswordHash: "fake-hash", DisplayName: "A"}); err != nil {
-		t.Fatalf("准备数据失败: %v", err)
+	w = doJSON(r, http.MethodDelete, "/api/v1/users/2", adminToken, "")
+	if w.Code != http.StatusOK {
+		t.Fatalf("管理员删他人应为 200，实际 %d，body=%s", w.Code, w.Body.String())
 	}
-	if err := repo.Create(ctx, &User{Email: "b@example.com", PasswordHash: "fake-hash", DisplayName: "B"}); err != nil {
-		t.Fatalf("准备数据失败: %v", err)
-	}
-	token1, err := jm.Issue(1)
-	if err != nil {
-		t.Fatalf("签发测试 token 失败: %v", err)
-	}
-
-	requests := []struct {
-		method, path, body string
-	}{
-		{http.MethodPatch, "/api/v1/users/2", `{"displayName":"Hacked"}`},
-		{http.MethodDelete, "/api/v1/users/2", ""},
-		{http.MethodPost, "/api/v1/users/2/password", `{"currentPassword":"x","newPassword":"hacked123456"}`},
-	}
-	for _, req := range requests {
-		if w := doJSON(r, req.method, req.path, token1, req.body); w.Code != http.StatusForbidden {
-			t.Fatalf("%s %s 应为 403，实际 %d，body=%s", req.method, req.path, w.Code, w.Body.String())
-		}
-	}
-
-	if spy.updateCalls != 0 || spy.deleteCalls != 0 || spy.changePasswordCalls != 0 {
-		t.Fatalf("授权失败时不应调用 Service：update=%d delete=%d changePassword=%d",
-			spy.updateCalls, spy.deleteCalls, spy.changePasswordCalls)
+	if _, err := env.repo.FindByID(context.Background(), 2); !errors.Is(err, ErrUserNotFound) {
+		t.Fatalf("用户 2 应已被删除，实际 err=%v", err)
 	}
 }
 
@@ -428,9 +493,8 @@ func TestHandlerOwnershipDoesNotReachService(t *testing.T) {
 func TestHandlerOwnershipMissingUserID(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	repo := newFakeRepository()
-	jm := jwt.New("test-secret", time.Hour, "test")
-	h, err := NewHandler(NewService(repo, jm))
+	env := newTestEnv()
+	h, err := NewHandler(env.svc)
 	if err != nil {
 		t.Fatalf("初始化 Handler 失败: %v", err)
 	}
@@ -477,9 +541,9 @@ func TestHandlerProtectedRouteStillRequiresAuth(t *testing.T) {
 // JWTAuth 里只 return 不 Abort 的话，gin 仍会继续执行 Handler，
 // 结果是 401 状态码 + 两段 JSON 拼接的畸形响应，且 Handler 可能继续落库。
 func TestHandlerAuthFailureStopsHandlerChain(t *testing.T) {
-	r, repo := newTestRouter(t)
+	r, env := newTestRouter(t)
 
-	if err := repo.Create(context.Background(), &User{
+	if err := env.repo.Create(context.Background(), &User{
 		Email: "victim@example.com", PasswordHash: "fake-hash", DisplayName: "Victim",
 	}); err != nil {
 		t.Fatalf("准备数据失败: %v", err)
@@ -514,7 +578,7 @@ func TestHandlerAuthFailureStopsHandlerChain(t *testing.T) {
 			}
 
 			// 认证失败不能产生任何副作用。
-			u, err := repo.FindByID(context.Background(), 1)
+			u, err := env.repo.FindByID(context.Background(), 1)
 			if err != nil {
 				t.Fatalf("用户不应被删除: %v", err)
 			}
@@ -522,5 +586,126 @@ func TestHandlerAuthFailureStopsHandlerChain(t *testing.T) {
 				t.Fatalf("用户昵称不应被修改，实际 %q", u.DisplayName)
 			}
 		})
+	}
+}
+
+// ---- Refresh Token / Password Reset ----
+
+func TestHandlerRefreshTokenRotation(t *testing.T) {
+	r, _ := newTestRouter(t)
+	tokens := registerTokensForTest(t, r, "refresh@example.com", "password123", "Refresh")
+
+	w := doJSON(r, http.MethodPost, "/api/v1/auth/refresh", "",
+		fmt.Sprintf(`{"refreshToken":%q}`, tokens.RefreshToken))
+	if w.Code != http.StatusOK {
+		t.Fatalf("刷新应为 200，实际 %d，body=%s", w.Code, w.Body.String())
+	}
+	var next authTokens
+	if err := json.Unmarshal(w.Body.Bytes(), &next); err != nil {
+		t.Fatalf("刷新响应不是合法 JSON: %v", err)
+	}
+	if next.AccessToken == "" || next.RefreshToken == "" || next.RefreshToken == tokens.RefreshToken {
+		t.Fatalf("刷新应返回全新的双 token，实际 %+v", next)
+	}
+
+	// 旧 refresh token 已被轮换，再次使用应 401。
+	w = doJSON(r, http.MethodPost, "/api/v1/auth/refresh", "",
+		fmt.Sprintf(`{"refreshToken":%q}`, tokens.RefreshToken))
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("旧 refresh token 应返回 401，实际 %d，body=%s", w.Code, w.Body.String())
+	}
+	var eb errorBody
+	if err := json.Unmarshal(w.Body.Bytes(), &eb); err != nil {
+		t.Fatalf("错误响应不是合法 JSON: %v", err)
+	}
+	if eb.Error.Code != "UNAUTHENTICATED" {
+		t.Fatalf("错误码应为 UNAUTHENTICATED，实际 %q", eb.Error.Code)
+	}
+
+	// 新 refresh token 仍可用。
+	w = doJSON(r, http.MethodPost, "/api/v1/auth/refresh", "",
+		fmt.Sprintf(`{"refreshToken":%q}`, next.RefreshToken))
+	if w.Code != http.StatusOK {
+		t.Fatalf("新 refresh token 应可用，实际 %d，body=%s", w.Code, w.Body.String())
+	}
+}
+
+func TestHandlerLogout(t *testing.T) {
+	r, _ := newTestRouter(t)
+	tokens := registerTokensForTest(t, r, "logout@example.com", "password123", "Logout")
+
+	w := doJSON(r, http.MethodPost, "/api/v1/auth/logout", "",
+		fmt.Sprintf(`{"refreshToken":%q}`, tokens.RefreshToken))
+	if w.Code != http.StatusOK {
+		t.Fatalf("退出登录应为 200，实际 %d，body=%s", w.Code, w.Body.String())
+	}
+
+	// 退出后旧 refresh token 不能再刷新。
+	w = doJSON(r, http.MethodPost, "/api/v1/auth/refresh", "",
+		fmt.Sprintf(`{"refreshToken":%q}`, tokens.RefreshToken))
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("退出后刷新应为 401，实际 %d，body=%s", w.Code, w.Body.String())
+	}
+
+	// 重复退出应当幂等成功。
+	w = doJSON(r, http.MethodPost, "/api/v1/auth/logout", "",
+		fmt.Sprintf(`{"refreshToken":%q}`, tokens.RefreshToken))
+	if w.Code != http.StatusOK {
+		t.Fatalf("重复退出应为 200，实际 %d，body=%s", w.Code, w.Body.String())
+	}
+}
+
+func TestHandlerPasswordReset(t *testing.T) {
+	r, env := newTestRouter(t)
+	registerForTest(t, r, "reset@example.com", "old-password", "Reset")
+
+	// 未知邮箱也返回 200，且不发送邮件。
+	w := doJSON(r, http.MethodPost, "/api/v1/auth/request-password-reset", "",
+		`{"email":"nobody@example.com"}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("未知邮箱请求重置应为 200，实际 %d，body=%s", w.Code, w.Body.String())
+	}
+	if env.mail.token != "" {
+		t.Fatal("未知邮箱不应发送邮件")
+	}
+
+	w = doJSON(r, http.MethodPost, "/api/v1/auth/request-password-reset", "",
+		`{"email":"reset@example.com"}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("请求重置应为 200，实际 %d，body=%s", w.Code, w.Body.String())
+	}
+	if env.mail.token == "" {
+		t.Fatal("应发送带 token 的重置邮件")
+	}
+
+	w = doJSON(r, http.MethodPost, "/api/v1/auth/reset-password", "",
+		fmt.Sprintf(`{"token":%q,"newPassword":"new-password"}`, env.mail.token))
+	if w.Code != http.StatusOK {
+		t.Fatalf("重置密码应为 200，实际 %d，body=%s", w.Code, w.Body.String())
+	}
+
+	w = doJSON(r, http.MethodPost, "/api/v1/auth/login", "",
+		`{"email":"reset@example.com","password":"old-password"}`)
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("旧密码登录应 401，实际 %d", w.Code)
+	}
+	w = doJSON(r, http.MethodPost, "/api/v1/auth/login", "",
+		`{"email":"reset@example.com","password":"new-password"}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("新密码登录应 200，实际 %d，body=%s", w.Code, w.Body.String())
+	}
+
+	// 令牌一次性：再次使用返回 400。
+	w = doJSON(r, http.MethodPost, "/api/v1/auth/reset-password", "",
+		fmt.Sprintf(`{"token":%q,"newPassword":"another-password"}`, env.mail.token))
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("重复使用重置令牌应为 400，实际 %d，body=%s", w.Code, w.Body.String())
+	}
+	var eb errorBody
+	if err := json.Unmarshal(w.Body.Bytes(), &eb); err != nil {
+		t.Fatalf("错误响应不是合法 JSON: %v", err)
+	}
+	if eb.Error.Code != "INVALID_ARGUMENT" {
+		t.Fatalf("错误码应为 INVALID_ARGUMENT，实际 %q", eb.Error.Code)
 	}
 }

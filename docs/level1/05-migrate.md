@@ -91,11 +91,11 @@ MIGRATE_DSN ?= mysql://root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&pa
 buf-lint:
 	buf lint
 
-# 生成 proto 对应的 Go 代码（需要先安装 protoc-gen-go，见 docs/init/06-protobuf-buf.md）
+# 生成 proto 对应的 Go 代码（需要先安装 protoc-gen-go，见 docs/level1/06-protobuf-buf.md）
 buf-generate:
 	buf generate
 
-# 运行所有测试（集成测试需要设置 MYSQL_TEST_DSN，见 docs/init/13-testing.md）
+# 运行所有测试（集成测试需要设置 MYSQL_TEST_DSN，见 docs/level1/13-testing.md）
 test:
 	go test ./...
 
@@ -111,7 +111,7 @@ build:
 run:
 	go run ./cmd/server
 
-# 执行迁移（需要先安装 migrate CLI，见 docs/init/05-migrate.md）
+# 执行迁移（需要先安装 migrate CLI，见 docs/level1/05-migrate.md）
 migrate-up:
 	migrate -path migrations -database "$(MIGRATE_DSN)" up
 

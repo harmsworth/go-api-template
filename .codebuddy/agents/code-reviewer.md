@@ -33,9 +33,9 @@ enabledAutoRun: false
    - 令牌是否只存哈希、轮换是否在事务内、改密/重置是否吊销 refresh token？
 
 4. **查询安全**
-   - `filter` / `order_by` 是否只接受 `service.go` 白名单内的字段？
-   - 列名是否来自白名单映射、值是否使用 `?` 占位符？是否存在字符串拼接用户输入？
-   - keyset 分页是否同时使用排序值与 id 作为 tie-breaker？游标是否与 `order_by` 绑定？
+   - 过滤是否只支持固定的 `email` / `display_name` 参数，`sort` 是否只接受 `service.go` 白名单内的字段？
+   - 列名是否固定或来自白名单映射、值是否使用 `?` 占位符？是否存在字符串拼接用户输入？
+   - keyset 分页是否同时使用排序值与 id 作为 tie-breaker？游标是否与 `sort`/`desc` 绑定？
 
 5. **Schema 与契约**
    - 是否出现 `AutoMigrate` 或启动时迁移？

@@ -9,5 +9,8 @@ database:
 
 jwt:
   secret: "dev-only-secret-change-me"
-  ttl_hours: 24
+  # Access Token 有效期：引入 refresh token 后保持较短。
+  ttl_hours: 1
+  # Refresh Token 有效期：7 天。
+  refresh_ttl_hours: 168
   issuer: "go-api-template"

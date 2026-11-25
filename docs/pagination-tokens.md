@@ -1,7 +1,10 @@
 # 分页令牌：offset token 与 cursor token
 
 本文解释 `internal/user/service.go` 中 `page_token` 的两种实现方式的原理、取舍与升级路径。
-契约层的背景见 [09-user-service.md](./init/09-user-service.md)（AIP 分页契约）与 [next-step.md](./next-step.md)（分页增强条目）。
+契约层的背景见 [09-user-service.md](./level1/09-user-service.md)（AIP 分页契约）与 [next-step.md](./next-step.md)（分页增强条目）。
+
+> **2026-10 更新**：本项目已经升级到第 4 节的 cursor token。
+> 第 3 节的 offset 版本保留为历史对照，不再是当前代码。
 
 ---
 
@@ -52,7 +55,7 @@ SELECT * FROM users WHERE id > 87 ORDER BY id LIMIT 20;
 | 可调试性 | 直观（肉眼可读） | 黑盒 |
 | 使用者 | 传统后台管理系统 | GitHub GraphQL、Stripe、Slack、Firestore |
 
-## 3. 本项目第一版：offset token
+## 3. 历史版本：offset token（已被替换）
 
 `service.go` 的 `ListUsers` 就是全部实现，三段各司其职：
 
@@ -91,7 +94,7 @@ if offset+pageSize < int(total) {
 - token 是明文 offset，客户端可以伪造 `page_token=0`——当前无权限敏感数据时无害，但升级方向之一是加签名
 - 翻页窗口内有人增删用户时，后续页会重/漏数据（见下文升级动机）
 
-## 4. 升级：cursor token
+## 4. 当前实现：cursor token
 
 ### 什么时候该升级
 
@@ -174,6 +177,16 @@ func (s *service) ListUsers(ctx context.Context, pageSize int, pageToken string)
 - **"还有没有下一页"的判断变了**：cursor 式不再查 total（省掉 COUNT），用"本页拿满 pageSize 条"作为启发条件。最后一页恰好凑满时响应会多一次空页请求——这是用一次廉价请求换掉一次昂贵的 COUNT
 - **契约零变化**：proto 里 `page_token` / `next_page_token` 字段名不动，客户端（只当 token 是不透明串）一行不用改
 
+### 当前代码相对上面示例的增强
+
+1. token 里除了锚点 `id`，还记录了排序字段与方向（`OrderField` / `OrderDesc`）。
+   把按 `id` 排序的 token 用到 `sort=email&desc=true` 上会返回 `ErrInvalidPageToken`，避免锚点错位。
+2. 支持非 id 字段排序时，使用 `(排序列, id)` 的双键 keyset：
+   `WHERE (col > ? OR (col = ? AND id > ?))`，`ORDER BY col ASC, id ASC`；
+   DESC 时比较符与排序方向同时反转，id 作为 tie-breaker 保证同值记录也能稳定前进。
+3. 过滤使用独立参数 `email` / `display_name`，字段名在 Repository 中固定，值走参数占位符，不来自用户输入。
+4. 列表不再返回 total，也不执行 `COUNT(*)`。
+
 ### 进阶：防伪造的签名 cursor
 
 cursor 若需要防篡改（防止客户端构造 token 绕过服务端过滤条件），在编码内容里附加 HMAC：
@@ -192,4 +205,4 @@ token   = base64(payload) + "." + base64(HMAC-SHA256(payload, secret))
 - **需要**（运营后台、el-pagination 页码跳转）→ 页码式 page/total，不适合 token 式
 - **不需要**，只是顺次消费（App 列表、无限下拉、微服务调用、数据同步）→ token 式，小表用 offset、大表或高频增删用 cursor
 
-两种门面可以并存：Repository 层保持 offset/limit 或锚点语义，service 之上出两个 handler（AIP 式 `/api/v1/users?page_token=` 与页码式 `/admin/users?page=`），互不干扰。
+两种门面可以并存：Repository 层保持 offset/limit 或锚点语义，service 之上出两个 handler（AIP 式 `/api/v1/users?pageToken=` 与页码式 `/admin/users?page=`），互不干扰。

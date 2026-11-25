@@ -501,7 +501,7 @@ func TestHandlerListUsersPagination(t *testing.T) {
 	jm := jwt.New("test-secret", time.Hour, "test")
 	token, _ := jm.Issue(1)
 
-	w := doJSON(r, http.MethodGet, "/api/v1/users?page_size=2", token, "")
+	w := doJSON(r, http.MethodGet, "/api/v1/users?pageSize=2", token, "")
 	if w.Code != http.StatusOK {
 		t.Fatalf("状态码应为 200，实际 %d，body=%s", w.Code, w.Body.String())
 	}
@@ -538,7 +538,7 @@ import (
 
 // TestUserRepositoryIntegration 是 Repository + 真实 MySQL 的集成测试。
 //
-// 运行前提（详见 docs/init/13-testing.md）：
+// 运行前提（详见 docs/level1/13-testing.md）：
 //  1. 本地 MySQL 已启动（docker compose up -d 或本机 MySQL）
 //  2. 迁移已执行（make migrate-up），否则表不存在
 //  3. 设置环境变量 MYSQL_TEST_DSN，例如（PowerShell）：

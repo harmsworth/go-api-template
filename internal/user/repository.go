@@ -58,24 +58,57 @@ func (r *repository) FindByEmail(ctx context.Context, email string) (*User, erro
 	return &u, nil
 }
 
-// List 分页查询，返回当前页和总条数。
-// offset/limit 的换算由 Service 负责。
-func (r *repository) List(ctx context.Context, offset, limit int) ([]*User, int64, error) {
-	var (
-		users []*User
-		total int64
-	)
-	if err := r.db.WithContext(ctx).Model(&User{}).Count(&total).Error; err != nil {
-		return nil, 0, err
+// List 按 ListQuery 查询一页用户。
+//
+// 过滤列固定为 email / display_name，排序字段已在 Service 层做过白名单校验，
+// 这里不拼接用户输入，所有值一律走参数占位符，避免 SQL 注入。
+func (r *repository) List(ctx context.Context, query ListQuery) ([]*User, error) {
+	db := r.db.WithContext(ctx).Model(&User{})
+
+	if query.Email != "" {
+		db = db.Where("email = ?", query.Email)
 	}
-	if err := r.db.WithContext(ctx).
-		Order("id ASC").
-		Offset(offset).
-		Limit(limit).
-		Find(&users).Error; err != nil {
-		return nil, 0, err
+	if query.DisplayName != "" {
+		db = db.Where("display_name = ?", query.DisplayName)
 	}
-	return users, total, nil
+
+	if query.After != nil {
+		if query.OrderField == "id" {
+			op := ">"
+			if query.OrderDesc {
+				op = "<"
+			}
+			db = db.Where("id "+op+" ?", query.After.ID)
+		} else {
+			// keyset 分页：按 (排序列, id) 做严格大于/小于，
+			// id 作为第二排序键保证同一排序值下也能稳定前进。
+			op := ">"
+			if query.OrderDesc {
+				op = "<"
+			}
+			column := query.OrderField
+			db = db.Where(
+				"("+column+" "+op+" ? OR ("+column+" = ? AND id "+op+" ?))",
+				query.After.SortValue, query.After.SortValue, query.After.ID,
+			)
+		}
+	}
+
+	direction := "ASC"
+	if query.OrderDesc {
+		direction = "DESC"
+	}
+	order := query.OrderField + " " + direction
+	if query.OrderField != "id" {
+		// 非 id 排序时补 id 作为稳定分页的 tie-breaker。
+		order += ", id " + direction
+	}
+
+	var users []*User
+	if err := db.Order(order).Limit(query.Limit).Find(&users).Error; err != nil {
+		return nil, err
+	}
+	return users, nil
 }
 
 // Update 保存整个结构体（v1 只有 display_name/password_hash 会被修改）。

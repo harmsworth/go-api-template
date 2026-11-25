@@ -207,7 +207,7 @@ curl.exe -s -X PATCH http://localhost:8080/api/v1/users/1 -H "Authorization: Bea
 比如 `page1@example.com`、`page2@example.com`），然后：
 
 ```powershell
-curl.exe -s "http://localhost:8080/api/v1/users?page_size=2" -H "Authorization: Bearer $token"
+curl.exe -s "http://localhost:8080/api/v1/users?pageSize=2" -H "Authorization: Bearer $token"
 ```
 
 预期 200：按 id 升序返回前 2 条，并给出下一页令牌（URL 含 `&` 时必须给整个 URL 加引号）：
@@ -237,7 +237,7 @@ curl.exe -s "http://localhost:8080/api/v1/users?page_size=2" -H "Authorization: 
 用 `nextPageToken` 翻下一页：
 
 ```powershell
-curl.exe -s "http://localhost:8080/api/v1/users?page_size=2&page_token=2" -H "Authorization: Bearer $token"
+curl.exe -s "http://localhost:8080/api/v1/users?pageSize=2&pageToken=2" -H "Authorization: Bearer $token"
 ```
 
 预期返回剩下的 1 条（`users/3`），且 `nextPageToken` 为空串 `""`（表示没有更多页；
@@ -314,7 +314,7 @@ curl.exe -s -X POST http://localhost:8080/api/v1/auth/login -H "Content-Type: ap
 | `GET /api/v1/users/1`（无 token）        | 401        |
 | `GET /api/v1/users/1`（带 token）        | 200        |
 | `PATCH /api/v1/users/1`                  | 200        |
-| `GET /api/v1/users?page_size=2`（两页）  | 200        |
+| `GET /api/v1/users?pageSize=2`（两页）  | 200        |
 | `POST /api/v1/users/1/password`          | 200        |
 | 旧密码登录                           | 401        |
 | 新密码登录                           | 200        |

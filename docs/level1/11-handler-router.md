@@ -240,14 +240,14 @@ func (h *Handler) GetUser(c *gin.Context) {
 	writeProto(c, http.StatusOK, userToProto(u))
 }
 
-// ListUsers GET /api/v1/users?page_size=&page_token=
+// ListUsers GET /api/v1/users?pageSize=&pageToken=
 func (h *Handler) ListUsers(c *gin.Context) {
-	req := &userv1.ListUsersRequest{PageToken: c.Query("page_token")}
-	if v := c.Query("page_size"); v != "" {
+	req := &userv1.ListUsersRequest{PageToken: c.Query("pageToken")}
+	if v := c.Query("pageSize"); v != "" {
 		// int 在 64 位机器上比 int32 宽，先做范围检查再转换。
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 0 || n > int(^uint32(0)>>1) {
-			writeError(c, http.StatusBadRequest, "INVALID_ARGUMENT", "page_size must be a non-negative integer")
+			writeError(c, http.StatusBadRequest, "INVALID_ARGUMENT", "pageSize must be a non-negative integer")
 			return
 		}
 		req.PageSize = int32(n)

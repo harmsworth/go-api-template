@@ -76,7 +76,7 @@ Gin Router → JWT Middleware（仅受保护组）→ Handler → Service → Re
 | `ErrEmailAlreadyExists` | 409 | `CONFLICT` |
 | `ErrInvalidPassword` / `ErrInvalidRefreshToken` | 401 | `UNAUTHENTICATED` |
 | `ErrPermissionDenied` | 403 | `PERMISSION_DENIED` |
-| `ErrInvalidPageToken` / `ErrInvalidFilter` / `ErrInvalidOrderBy` / `ErrInvalidResetToken` | 400 | `INVALID_ARGUMENT` |
+| `ErrInvalidPageToken` / `ErrInvalidSort` / `ErrInvalidResetToken` | 400 | `INVALID_ARGUMENT` |
 | 其他 | 500 | `INTERNAL`（只记日志，不泄露内部细节） |
 
 响应体固定为 `{"error":{"code":"...","message":"..."}}`。成功状态码：只有面向集合的 `POST /api/v1/users` 返回 201，其余（含 `/auth/*`）返回 200。
@@ -93,7 +93,7 @@ Gin Router → JWT Middleware（仅受保护组）→ Handler → Service → Re
 - `migrations/` 是 schema 的唯一来源：`000001` 建 `users`，`000002` refresh_tokens，`000003` password_reset_tokens，`000004` 加 role。
 - 每个 up 必须有能抵消它的 down；已应用的迁移文件不修改，只追加新版本。
 - `internal/user/model.go` 的字段、长度、索引名必须与 SQL 对齐（如 `uniqueIndex:idx_users_email` ↔ `idx_users_email`）；`TableName()` 显式返回 `users`。
-- 列表查询是 base64 编码的 keyset cursor，token 与 `order_by` 绑定；过滤/排序字段走白名单映射到固定列，值一律用占位符，禁止拼接用户输入。
+- 列表查询是 base64 编码的 keyset cursor，token 与 `sort`/`desc` 绑定；过滤固定为 `email` / `display_name` 两列，排序字段走白名单映射到固定列，值一律用占位符，禁止拼接用户输入。
 
 ### 配置与 platform
 

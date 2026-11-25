@@ -28,9 +28,12 @@ type DatabaseConfig struct {
 }
 
 type JWTConfig struct {
-	Secret   string `yaml:"secret"`
-	TTLHours int    `yaml:"ttl_hours"`
-	Issuer   string `yaml:"issuer"`
+	Secret string `yaml:"secret"`
+	// TTLHours 是 Access Token 的有效期。引入 refresh token 后应保持较短。
+	TTLHours int `yaml:"ttl_hours"`
+	// RefreshTTLHours 是 Refresh Token 的有效期，通常远长于 Access Token。
+	RefreshTTLHours int    `yaml:"refresh_ttl_hours"`
+	Issuer          string `yaml:"issuer"`
 }
 
 // Load 从指定路径读取 YAML 配置并填充默认值。
@@ -55,7 +58,10 @@ func setDefaults(cfg *Config) {
 		cfg.Server.Addr = ":8080"
 	}
 	if cfg.JWT.TTLHours <= 0 {
-		cfg.JWT.TTLHours = 24
+		cfg.JWT.TTLHours = 1
+	}
+	if cfg.JWT.RefreshTTLHours <= 0 {
+		cfg.JWT.RefreshTTLHours = 24 * 7
 	}
 	if cfg.JWT.Issuer == "" {
 		cfg.JWT.Issuer = "go-api-template"

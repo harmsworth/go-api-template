@@ -3,7 +3,6 @@ package user
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -25,16 +24,20 @@ const resourceType = "users"
 
 // Service 是 Handler 依赖的业务接口，由消费者（Handler）定义在这里。
 // 具体实现是 service.go 里的未导出结构体 service，隐式满足本接口。
-// 方法集就是 Handler 实际调用的 8 个方法，测试中可被 fake 替换。
+// 方法集就是 Handler 实际调用的方法，测试中可被 fake 替换。
 type Service interface {
 	CreateUser(ctx context.Context, email, password, displayName string) (*User, error)
 	GetUser(ctx context.Context, id int64) (*User, error)
-	ListUsers(ctx context.Context, pageSize int, pageToken string) ([]*User, string, error)
-	UpdateUser(ctx context.Context, id int64, displayName string) (*User, error)
-	DeleteUser(ctx context.Context, id int64) error
-	Register(ctx context.Context, email, password, displayName string) (string, *User, error)
-	Login(ctx context.Context, email, password string) (string, *User, error)
-	ChangePassword(ctx context.Context, id int64, currentPassword, newPassword string) error
+	ListUsers(ctx context.Context, pageSize int, pageToken, email, displayName, sort string, desc bool) ([]*User, string, error)
+	UpdateUser(ctx context.Context, actorID, targetID int64, displayName string) (*User, error)
+	DeleteUser(ctx context.Context, actorID, targetID int64) error
+	Register(ctx context.Context, email, password, displayName string) (*TokenPair, *User, error)
+	Login(ctx context.Context, email, password string) (*TokenPair, *User, error)
+	Refresh(ctx context.Context, refreshToken string) (*TokenPair, *User, error)
+	Logout(ctx context.Context, refreshToken string) error
+	ChangePassword(ctx context.Context, actorID, targetID int64, currentPassword, newPassword string) error
+	RequestPasswordReset(ctx context.Context, email string) error
+	ResetPassword(ctx context.Context, token, newPassword string) error
 }
 
 // Handler 负责把 HTTP 请求翻译成 Service 调用：
@@ -64,17 +67,6 @@ var protoJSON = protojson.MarshalOptions{EmitUnpopulated: true, Indent: "  "}
 // （字段名 camelCase、兼容 snake_case、识别 well-known types）。
 func (h *Handler) bind(c *gin.Context, msg proto.Message) bool {
 	data, err := io.ReadAll(c.Request.Body)
-	// TODO: 临时调试，观察完删除下面两段
-	// data 的类型是 []byte（字节切片）：HTTP body 的原始字节集合（字节数组），不是字符串。
-	// io.ReadAll 把 body 流整体读成它；% x 逐字节按十六进制打印（1 字节 = 2 个十六进制字符）。
-	// 对照：%v 打印是十进制数字（[123 13 10 ...]），%s / string(data) 才是文本视图。
-	fmt.Printf("bind: data hex = % x\n", data)
-	slog.Info(
-		"bind: raw request body",
-		"len", len(data),
-		"bytes", data, // []byte 原值（slog 会转成字符串，故与 text 相同）
-		"text", string(data), // 转成 string 后的文本
-	)
 	if err != nil || len(data) == 0 {
 		writeError(c, http.StatusBadRequest, "INVALID_ARGUMENT", "invalid JSON body")
 		return false
@@ -123,6 +115,14 @@ func (h *Handler) mapError(c *gin.Context, err error) {
 		writeError(c, http.StatusUnauthorized, "UNAUTHENTICATED", "email or password is incorrect")
 	case errors.Is(err, ErrInvalidPageToken):
 		writeError(c, http.StatusBadRequest, "INVALID_ARGUMENT", "invalid page token")
+	case errors.Is(err, ErrInvalidSort):
+		writeError(c, http.StatusBadRequest, "INVALID_ARGUMENT", "invalid sort")
+	case errors.Is(err, ErrPermissionDenied):
+		writeError(c, http.StatusForbidden, "PERMISSION_DENIED", "permission denied")
+	case errors.Is(err, ErrInvalidRefreshToken):
+		writeError(c, http.StatusUnauthorized, "UNAUTHENTICATED", "invalid refresh token")
+	case errors.Is(err, ErrInvalidResetToken):
+		writeError(c, http.StatusBadRequest, "INVALID_ARGUMENT", "invalid or expired reset token")
 	default:
 		slog.Error("internal error", "err", err)
 		writeError(c, http.StatusInternalServerError, "INTERNAL", "internal error")
@@ -139,34 +139,27 @@ func parseResourceID(name string) (int64, error) {
 	return id, nil
 }
 
-// authorizeOwner 校验当前登录用户是否有权操作 URL 指向的资源。
-// 通过时返回资源 ID；不通过时已经写好响应，调用方直接 return。
+// actorAndTarget 取出调用者 ID（JWT）与目标资源 ID（URL 路径）。
 //
-// 这里只做"属主"判断：JWT 里的 userID 必须等于路径里的 users/{id}。
-// 之所以放在 Handler 而不是 Service——这个判断只用到协议层数据
-// （JWT userID + 路径参数），不涉及任何业务规则或存储访问；
-// 下沉到 Service 只会让业务层被迫接触 HTTP 概念。
-func authorizeOwner(c *gin.Context) (int64, bool) {
-	currentID, ok := UserIDFrom(c)
+// 这里只负责“取数 + 校验路径格式”，不做权限判断：
+// 引入角色后，“本人或管理员”需要查询调用者的 role，属于业务/存储访问，
+// 因此下沉到 Service 层，由 service.authorizeTarget 返回 ErrPermissionDenied。
+func actorAndTarget(c *gin.Context) (actorID, targetID int64, ok bool) {
+	actorID, ok = UserIDFrom(c)
 	if !ok {
 		// 受保护路由必定经过 JWTAuth，取不到说明路由或中间件装配错了。
 		// 这是服务端配置问题，不是调用方权限不足，所以返回 500 而不是 403。
 		slog.Error("受保护路由缺少 userID，检查路由是否挂载了 JWTAuth", "path", c.FullPath())
 		writeError(c, http.StatusInternalServerError, "INTERNAL", "internal error")
-		return 0, false
+		return 0, 0, false
 	}
 
 	targetID, err := parseResourceID(resourceName(c.Param("id")))
 	if err != nil {
 		writeError(c, http.StatusBadRequest, "INVALID_ARGUMENT", "invalid user name")
-		return 0, false
+		return 0, 0, false
 	}
-
-	if currentID != targetID {
-		writeError(c, http.StatusForbidden, "PERMISSION_DENIED", "permission denied")
-		return 0, false
-	}
-	return targetID, true
+	return actorID, targetID, true
 }
 
 // userToProto 把数据库模型转换成 proto 资源。
@@ -176,8 +169,18 @@ func userToProto(u *User) *userv1.User {
 		Name:        resourceType + "/" + strconv.FormatInt(u.ID, 10),
 		Email:       u.Email,
 		DisplayName: u.DisplayName,
+		Role:        u.Role,
 		CreateTime:  timestamppb.New(u.CreatedAt),
 		UpdateTime:  timestamppb.New(u.UpdatedAt),
+	}
+}
+
+// tokenResponse 把领域层的一组凭据转换成协议响应。
+func tokenResponse(pair *TokenPair, u *User) *userv1.TokenResponse {
+	return &userv1.TokenResponse{
+		AccessToken:  pair.AccessToken,
+		RefreshToken: pair.RefreshToken,
+		User:         userToProto(u),
 	}
 }
 
@@ -222,14 +225,32 @@ func (h *Handler) GetUser(c *gin.Context) {
 	writeProto(c, http.StatusOK, userToProto(u))
 }
 
-// ListUsers GET /v1/users?page_size=&page_token=
+// ListUsers GET /api/v1/users?pageSize=&pageToken=&email=&displayName=&sort=&desc=
 func (h *Handler) ListUsers(c *gin.Context) {
-	req := &userv1.ListUsersRequest{PageToken: c.Query("page_token")}
-	if v := c.Query("page_size"); v != "" {
+	req := &userv1.ListUsersRequest{
+		PageToken: c.Query("pageToken"),
+		Sort:      c.Query("sort"),
+	}
+	// optional 字段用指针表达"是否传了"，空字符串视为不参与过滤。
+	if v := c.Query("email"); v != "" {
+		req.Email = &v
+	}
+	if v := c.Query("displayName"); v != "" {
+		req.DisplayName = &v
+	}
+	if v := c.Query("desc"); v != "" {
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			writeError(c, http.StatusBadRequest, "INVALID_ARGUMENT", "desc must be a boolean")
+			return
+		}
+		req.Desc = b
+	}
+	if v := c.Query("pageSize"); v != "" {
 		// int 在 64 位机器上比 int32 宽，先做范围检查再转换。
 		n, err := strconv.Atoi(v)
 		if err != nil || n < 0 || n > int(^uint32(0)>>1) {
-			writeError(c, http.StatusBadRequest, "INVALID_ARGUMENT", "page_size must be a non-negative integer")
+			writeError(c, http.StatusBadRequest, "INVALID_ARGUMENT", "pageSize must be a non-negative integer")
 			return
 		}
 		req.PageSize = int32(n)
@@ -238,7 +259,15 @@ func (h *Handler) ListUsers(c *gin.Context) {
 		return
 	}
 
-	users, next, err := h.service.ListUsers(c.Request.Context(), int(req.PageSize), req.PageToken)
+	users, next, err := h.service.ListUsers(
+		c.Request.Context(),
+		int(req.PageSize),
+		req.PageToken,
+		req.GetEmail(),
+		req.GetDisplayName(),
+		req.Sort,
+		req.Desc,
+	)
 	if err != nil {
 		h.mapError(c, err)
 		return
@@ -265,12 +294,12 @@ func (h *Handler) UpdateUser(c *gin.Context) {
 	if !h.validate(c, &req) {
 		return
 	}
-	// 属主校验：只能改自己的昵称。失败时 authorizeOwner 已写好 403/400/500。
-	id, ok := authorizeOwner(c)
+	// 取调用者与目标用户；权限判断（本人或管理员）在 Service 层完成。
+	actorID, targetID, ok := actorAndTarget(c)
 	if !ok {
 		return
 	}
-	u, err := h.service.UpdateUser(c.Request.Context(), id, req.DisplayName)
+	u, err := h.service.UpdateUser(c.Request.Context(), actorID, targetID, req.DisplayName)
 	if err != nil {
 		h.mapError(c, err)
 		return
@@ -284,12 +313,12 @@ func (h *Handler) DeleteUser(c *gin.Context) {
 	if !h.validate(c, req) {
 		return
 	}
-	// 属主校验：只能删自己。
-	id, ok := authorizeOwner(c)
+	// 权限判断（本人或管理员）在 Service 层完成。
+	actorID, targetID, ok := actorAndTarget(c)
 	if !ok {
 		return
 	}
-	if err := h.service.DeleteUser(c.Request.Context(), id); err != nil {
+	if err := h.service.DeleteUser(c.Request.Context(), actorID, targetID); err != nil {
 		h.mapError(c, err)
 		return
 	}
@@ -310,12 +339,12 @@ func (h *Handler) Register(c *gin.Context) {
 	if !h.validate(c, &req) {
 		return
 	}
-	token, u, err := h.service.Register(c.Request.Context(), req.Email, req.Password, req.DisplayName)
+	pair, u, err := h.service.Register(c.Request.Context(), req.Email, req.Password, req.DisplayName)
 	if err != nil {
 		h.mapError(c, err)
 		return
 	}
-	writeProto(c, http.StatusOK, &userv1.TokenResponse{AccessToken: token, User: userToProto(u)})
+	writeProto(c, http.StatusOK, tokenResponse(pair, u))
 }
 
 // Login POST /v1/auth/login
@@ -327,17 +356,17 @@ func (h *Handler) Login(c *gin.Context) {
 	if !h.validate(c, &req) {
 		return
 	}
-	token, u, err := h.service.Login(c.Request.Context(), req.Email, req.Password)
+	pair, u, err := h.service.Login(c.Request.Context(), req.Email, req.Password)
 	if err != nil {
 		h.mapError(c, err)
 		return
 	}
-	writeProto(c, http.StatusOK, &userv1.TokenResponse{AccessToken: token, User: userToProto(u)})
+	writeProto(c, http.StatusOK, tokenResponse(pair, u))
 }
 
 // ChangePassword POST /v1/users/:id/password
-// userID 来自 JWT（router 里挂了 JWTAuth），路径 id 既用来定位资源，
-// 也用来与 userID 做属主比对——只有本人能改自己的密码。
+// 只有本人能改自己的密码：Service 会拒绝 actorID != targetID 的请求，
+// 即使调用者是管理员也不例外（改他人密码要走密码重置流程）。
 func (h *Handler) ChangePassword(c *gin.Context) {
 	var req userv1.ChangePasswordRequest
 	if !h.bind(c, &req) {
@@ -347,12 +376,81 @@ func (h *Handler) ChangePassword(c *gin.Context) {
 	if !h.validate(c, &req) {
 		return
 	}
-	// 属主校验：只能改自己的密码。
-	id, ok := authorizeOwner(c)
+	// 取调用者与目标用户；Service 会强制要求本人操作。
+	actorID, targetID, ok := actorAndTarget(c)
 	if !ok {
 		return
 	}
-	if err := h.service.ChangePassword(c.Request.Context(), id, req.CurrentPassword, req.NewPassword); err != nil {
+	if err := h.service.ChangePassword(c.Request.Context(), actorID, targetID, req.CurrentPassword, req.NewPassword); err != nil {
+		h.mapError(c, err)
+		return
+	}
+	writeProto(c, http.StatusOK, &emptypb.Empty{})
+}
+
+// Refresh POST /v1/auth/refresh
+// 用 refresh token 换取新的 access token；旧 refresh token 在轮换后立即失效。
+func (h *Handler) Refresh(c *gin.Context) {
+	var req userv1.RefreshTokenRequest
+	if !h.bind(c, &req) {
+		return
+	}
+	if !h.validate(c, &req) {
+		return
+	}
+	pair, u, err := h.service.Refresh(c.Request.Context(), req.RefreshToken)
+	if err != nil {
+		h.mapError(c, err)
+		return
+	}
+	writeProto(c, http.StatusOK, tokenResponse(pair, u))
+}
+
+// Logout POST /v1/auth/logout
+// 吊销客户端当前持有的 refresh token；重复调用也返回成功。
+func (h *Handler) Logout(c *gin.Context) {
+	var req userv1.LogoutRequest
+	if !h.bind(c, &req) {
+		return
+	}
+	if !h.validate(c, &req) {
+		return
+	}
+	if err := h.service.Logout(c.Request.Context(), req.RefreshToken); err != nil {
+		h.mapError(c, err)
+		return
+	}
+	writeProto(c, http.StatusOK, &emptypb.Empty{})
+}
+
+// RequestPasswordReset POST /v1/auth/request-password-reset
+// 无论邮箱是否存在都返回 200，避免调用方枚举已注册邮箱。
+func (h *Handler) RequestPasswordReset(c *gin.Context) {
+	var req userv1.RequestPasswordResetRequest
+	if !h.bind(c, &req) {
+		return
+	}
+	if !h.validate(c, &req) {
+		return
+	}
+	if err := h.service.RequestPasswordReset(c.Request.Context(), req.Email); err != nil {
+		h.mapError(c, err)
+		return
+	}
+	writeProto(c, http.StatusOK, &emptypb.Empty{})
+}
+
+// ResetPassword POST /v1/auth/reset-password
+// 用邮件里的一次性 token 设置新密码。
+func (h *Handler) ResetPassword(c *gin.Context) {
+	var req userv1.ResetPasswordRequest
+	if !h.bind(c, &req) {
+		return
+	}
+	if !h.validate(c, &req) {
+		return
+	}
+	if err := h.service.ResetPassword(c.Request.Context(), req.Token, req.NewPassword); err != nil {
 		h.mapError(c, err)
 		return
 	}

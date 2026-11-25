@@ -22,31 +22,36 @@
 | 项                        | 状态         | 说明                                                                                                                              |
 | ------------------------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------- |
 | V1.0 基础模板             | 已完成       | tag `v0.1.0`：User CRUD + Register/Login/ChangePassword + JWT + golang-migrate + proto 契约                                         |
-| 资源属主校验（授权）      | **已完成**   | 仅三个写接口：`PATCH /users/:id`、`DELETE /users/:id`、`POST /users/:id/password`。实现记录见 [second/01-ownership-authorization.md](./second/01-ownership-authorization.md) |
-| Refresh Token             | 待实现       | —                                                                                                                                 |
-| Password Reset            | 待实现       | —                                                                                                                                 |
-| 分页增强（opaque token）  | 待实现       | —                                                                                                                                 |
-| Filtering / Ordering      | 待实现       | —                                                                                                                                 |
-| 角色 / 管理员权限         | 待实现       | 属主校验只覆盖"本人"，不覆盖"管理员改别人"                                                                                        |
+| 资源属主校验（授权）      | **已完成**   | 仅三个写接口：`PATCH /users/:id`、`DELETE /users/:id`、`POST /users/:id/password`。实现记录见 [level2/09-service-authorization.md](./level2/09-service-authorization.md) |
+| Refresh Token             | **已完成**   | `refresh_tokens` 表 + `POST /auth/refresh`、`POST /auth/logout`；注册/登录返回双 token，刷新时轮换，旧 token 立即失效 |
+| Password Reset            | **已完成**   | `password_reset_tokens` 表 + `POST /auth/request-password-reset`、`POST /auth/reset-password`；令牌一次性、30 分钟过期，开发环境邮件写日志 |
+| 分页增强（opaque token）  | **已完成**   | page_token 改为 base64 编码的 keyset cursor，不再使用明文 offset；翻页不再执行 COUNT                                                |
+| Filtering / Ordering      | **已完成**   | 列表支持独立参数 `email` / `display_name`（精确匹配，AND）与 `sort` / `desc`（单字段 + 升降序），排序字段走白名单，过滤值走参数占位符 |
+| 角色 / 管理员权限         | **已完成**   | `users.role`（user/admin）；管理员可改、删其他用户，但不能替他人改密码；权限判断在 Service 层返回领域错误                            |
+| OpenAPI 3 文档            | **已完成**   | 由 proto 的 `google.api.http` 注解生成 `gen/openapi/openapi.yaml`，路径与 `router.go` 保持一致                                       |
 
 > 只读接口 `GET /users` 和 `GET /users/:id` 仍保持"登录即可读"，未做属主授权；是否收紧属于产品决策。
+>
+> 管理员目前没有"提升角色"的 API：模板不内置默认管理员账号，避免默认高权限凭据。
+> 需要管理员时，运维手动执行 `UPDATE users SET role = 'admin' WHERE email = '...'`。
 
 ## Level 2：认证与查询的补全
 
-| 项                         | 什么时候引入                                                                                                                                                                                                                                                                   |
+| 项                         | 状态与实现说明                                                                                                                                                                                                                                                                 |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Refresh Token              | Access Token 变短、需要"记住登录"但不延长泄露窗口时。做法：新增 refresh_tokens 表 + 签发/轮换接口                                                                                                                                                                              |
-| 资源属主校验（授权）       | **已完成**（仅三个写接口）。`PATCH /users/:id`、`DELETE /users/:id`、`POST /users/:id/password` 在 Handler 层用 `UserIDFrom` 比对路径 id 与 JWT 身份，不符返回 403 `PERMISSION_DENIED`；Context 缺少 userID 视为服务端装配错误，返回 500。`GET /users` 与 `GET /users/:id` 未加属主限制。实现记录见 [second/01-ownership-authorization.md](./second/01-ownership-authorization.md)。后续引入角色（如管理员）时，判断变为"属主或管理员"，应下沉到 service 层返回领域错误 |
-| Password Reset（忘记密码） | 有真实用户、能收邮件之后。涉及 reset token 持久化、过期控制、邮件服务，是完整的子项目，第一版刻意没做                                                                                                                                                                          |
-| 分页增强                   | 列表变大后把 page_token 换成 opaque token（base64 编码的 cursor），而不是现在的明文 offset。原理与改法见 [pagination-tokens.md](./pagination-tokens.md)                                                                                                                        |
-| Filtering / Ordering       | 列表接口真的需要筛选排序时，在 proto 里加 filter/order_by 字段并在 Repository 层拼接（注意防注入）                                                                                                                                                                             |
+| Refresh Token              | **已完成**。Access Token 有效期默认 1 小时，Refresh Token 默认 7 天；注册/登录返回双 token，`POST /auth/refresh` 轮换、`POST /auth/logout` 幂等吊销，旧 token 立即失效。token 只存 SHA-256 哈希，轮换在事务里完成；修改/重置密码会吊销该用户全部 refresh token。步骤见 [level2/06-service-credentials.md](./level2/06-service-credentials.md) |
+| 资源属主校验（授权）       | **已完成**（仅三个写接口）。`PATCH /users/:id`、`DELETE /users/:id`、`POST /users/:id/password` 都要求登录；路径 id 与 JWT 身份不符返回 403 `PERMISSION_DENIED`；Context 缺少 userID 视为服务端装配错误，返回 500。实现记录见 [level2/09-service-authorization.md](./level2/09-service-authorization.md) |
+| Password Reset（忘记密码） | **已完成**。`POST /auth/request-password-reset` 生成一次性令牌（30 分钟过期，只存 SHA-256 哈希），通过 `MailSender` 发送；开发环境用 `platform/mail.LogSender` 写日志。`POST /auth/reset-password` 消费令牌并设置新密码，重复使用返回 400。步骤见 [level2/07-service-password-reset.md](./level2/07-service-password-reset.md) |
+| 分页增强                   | **已完成**。page_token 改为 base64 编码的 keyset cursor，不再使用明文 offset，也不再执行 COUNT；token 与 `sort`/`desc` 绑定，跨排序字段复用会被拒绝。原理见 [pagination-tokens.md](./pagination-tokens.md)，步骤见 [level2/08-query-layer.md](./level2/08-query-layer.md) |
+| Filtering / Ordering       | **已完成**。`ListUsers` 支持独立参数 `email` / `display_name`（精确匹配，同时传时 AND）与 `sort` / `desc`（单字段 + 升降序）；排序字段走白名单映射到固定数据库列，过滤值统一使用参数占位符，避免 SQL 注入。步骤见 [level2/08-query-layer.md](./level2/08-query-layer.md) |
+| 角色 / 管理员权限          | **已完成**。`users.role` 默认 `user`；管理员可修改、删除其他用户，普通用户只能操作自己；权限判断下沉到 Service 层，越权返回 `ErrPermissionDenied` → 403。管理员不能替他人改密码，改密码仍要求本人 + current_password。步骤见 [level2/09-service-authorization.md](./level2/09-service-authorization.md) |
 
 ## Level 3：外部依赖
 
 | 项             | 什么时候引入                                                                                      |
 | -------------- | ------------------------------------------------------------------------------------------------- |
 | Redis          | 需要"跨请求缓存"或"存储会话黑名单"时。加 `internal/platform/redis/`，依赖注入方式与 database 相同 |
-| Email          | 做 Password Reset 或通知时。先抽象成一个很小的 `MailSender` 接口，开发环境用 log 实现             |
+| Email          | **接口已就绪**：`MailSender` + `internal/platform/mail/LogSender`（开发环境写日志）。生产接入 SMTP/邮件服务时新增一个实现，并在 main.go 替换注入即可，业务层不用改 |
 | Object Storage | 有头像/附件需求时。同样从一个小接口开始                                                           |
 
 ## Level 4：可观测性

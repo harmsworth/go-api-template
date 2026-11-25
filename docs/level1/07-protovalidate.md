@@ -18,7 +18,7 @@
 # 1. 第一次已执行过的话可跳过；作用是拉取 buf/validate/validate.proto 依赖并锁定版本
 buf dep update
 
-# 2. 按最终版 proto 重新生成 gen/go/user/v1/user.pb.go
+# 2. 按最终版 proto 重新生成 gen/go 与 gen/openapi
 buf generate
 ```
 
@@ -42,6 +42,7 @@ go-api-template/proto/user/v1/user.proto
 
 ```text
 go-api-template/gen/go/user/v1/user.pb.go
+go-api-template/gen/openapi/openapi.yaml
 ```
 
 ## 5. 把什么代码写进去
@@ -57,6 +58,7 @@ syntax = "proto3";
 package user.v1;
 
 import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
 import "google/protobuf/empty.proto";
 import "google/protobuf/timestamp.proto";
 
@@ -130,15 +132,41 @@ message TokenResponse {
   User user = 2;
 }
 
+// UserService 提供 User 资源的标准方法，以及注册、登录、改密等动作。
+// 每个 RPC 的 google.api.http 注解只用于生成 OpenAPI 文档，运行时路由见 internal/app/router.go。
 service UserService {
-  rpc CreateUser(CreateUserRequest) returns (User);
-  rpc GetUser(GetUserRequest) returns (User);
-  rpc ListUsers(ListUsersRequest) returns (ListUsersResponse);
-  rpc UpdateUser(UpdateUserRequest) returns (User);
-  rpc DeleteUser(DeleteUserRequest) returns (google.protobuf.Empty);
-  rpc Register(RegisterRequest) returns (TokenResponse);
-  rpc Login(LoginRequest) returns (TokenResponse);
-  rpc ChangePassword(ChangePasswordRequest) returns (google.protobuf.Empty);
+  // CreateUser 在 users 集合中创建用户（公开接口）。
+  rpc CreateUser(CreateUserRequest) returns (User) {
+    option (google.api.http) = { post: "/api/v1/users" body: "*" };
+  }
+  // GetUser 按资源名 users/{id} 读取用户（需要登录）。
+  rpc GetUser(GetUserRequest) returns (User) {
+    option (google.api.http) = { get: "/api/v1/{name=users/*}" };
+  }
+  // ListUsers 分页列出用户，支持 email/displayName 过滤与 sort/desc 排序（需要登录）。
+  rpc ListUsers(ListUsersRequest) returns (ListUsersResponse) {
+    option (google.api.http) = { get: "/api/v1/users" };
+  }
+  // UpdateUser 更新用户的显示名；仅本人或管理员可操作。
+  rpc UpdateUser(UpdateUserRequest) returns (User) {
+    option (google.api.http) = { patch: "/api/v1/{name=users/*}" body: "*" };
+  }
+  // DeleteUser 删除用户；仅本人或管理员可操作。
+  rpc DeleteUser(DeleteUserRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = { delete: "/api/v1/{name=users/*}" };
+  }
+  // Register 注册新用户并直接返回 access token 与 refresh token。
+  rpc Register(RegisterRequest) returns (TokenResponse) {
+    option (google.api.http) = { post: "/api/v1/auth/register" body: "*" };
+  }
+  // Login 校验邮箱密码并返回一对新的 token。
+  rpc Login(LoginRequest) returns (TokenResponse) {
+    option (google.api.http) = { post: "/api/v1/auth/login" body: "*" };
+  }
+  // ChangePassword 修改本人密码，需要提供 currentPassword；仅本人可操作。
+  rpc ChangePassword(ChangePasswordRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = { post: "/api/v1/{name=users/*}/password" body: "*" };
+  }
 }
 ```
 

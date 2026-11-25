@@ -20,7 +20,7 @@
 //	启动 HTTP Server
 //
 // 注意：这里不会执行数据库 migration。
-// schema 变更必须显式执行 migrate（make migrate-up），见 docs/init/05-migrate.md。
+// schema 变更必须显式执行 migrate（make migrate-up），见 docs/level1/05-migrate.md。
 package main
 
 import (
@@ -40,6 +40,7 @@ import (
 	"go-api-template/internal/platform/config"
 	"go-api-template/internal/platform/database"
 	"go-api-template/internal/platform/jwt"
+	"go-api-template/internal/platform/mail"
 	"go-api-template/internal/user"
 )
 
@@ -73,8 +74,18 @@ func main() {
 	jwtManager := jwt.New(cfg.JWT.Secret, time.Duration(cfg.JWT.TTLHours)*time.Hour, cfg.JWT.Issuer)
 
 	// 4. 组装 User Feature：repo → service → handler。
+	// 邮件发送在开发环境用日志实现；生产替换成 SMTP 实现即可，Service 不用改。
 	repo := user.NewRepository(db)
-	service := user.NewService(repo, jwtManager)
+	refreshTokens := user.NewRefreshTokenRepository(db)
+	resetTokens := user.NewPasswordResetRepository(db)
+	service := user.NewService(
+		repo,
+		refreshTokens,
+		resetTokens,
+		jwtManager,
+		mail.NewLogSender(),
+		time.Duration(cfg.JWT.RefreshTTLHours)*time.Hour,
+	)
 	handler, err := user.NewHandler(service)
 	if err != nil {
 		slog.Error("初始化 handler 失败", "err", err)

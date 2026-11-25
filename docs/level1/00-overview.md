@@ -58,7 +58,7 @@ go env -w GOPROXY=https://goproxy.cn,direct
 
 ## 4. 创建什么文件
 
-本阶段不创建任何文件。`docs/init/` 下的教程文档本身就是这个阶段的产物。
+本阶段不创建任何文件。`docs/level1/` 下的教程文档本身就是这个阶段的产物。
 
 ## 5. 把什么代码写进去
 
@@ -72,7 +72,7 @@ go-api-template/
 ├── configs/
 │   └── config.yaml             # 本地开发配置
 ├── docs/
-│   ├── init/                   # ★ 本教程：从零重建本项目的分步文档
+│   ├── level1/                   # ★ 本教程：从零重建本项目的分步文档
 │   │   ├── 00-overview.md
 │   │   ├── 01-create-project.md
 │   │   ├── 02-go-module.md
@@ -142,7 +142,7 @@ go-api-template/
 - **`cmd/server/main.go` 是组装说明书**：所有依赖（config → db → jwt → repo → service → handler → router → server）在这里按顺序手动创建、手动传入。不用 Wire 这类依赖注入框架，是因为依赖总共不到十个，手写反而更直观、出错更好查。
 - **`internal/` 是 Go 的编译器级封装边界**：`internal/` 下的包只允许被同一个 module 内的代码导入，外部项目 import 会直接编译报错。业务代码全部住在 `internal/` 里，等于对外宣布"这些代码是项目私有的"。
 - **`internal/` 内部又分两种**：`platform/` 放与业务无关的通用能力（config / database / jwt），`user/` 是按功能分包（Package by Feature）的业务模块——一个 feature 的 model、repository、service、handler、测试全在一个包里，改一个需求只动一个目录。
-- **`proto/` + `gen/go/` 是"契约先行"（proto-first）**：API 长什么样先在 proto 里定死（包括校验规则），Go 代码由 buf 生成到 `gen/go/`。生成代码故意提交进仓库，使用者 clone 下来不装 buf 也能编译。
+- **`proto/` + `gen/go/` + `gen/openapi/` 是"契约先行"（proto-first）**：API 长什么样先在 proto 里定死（包括校验规则与 `google.api.http` 注解），Go 代码由 buf 生成到 `gen/go/`，OpenAPI 3 文档生成到 `gen/openapi/`。两类生成物都故意提交进仓库，使用者 clone 下来不装 buf 也能编译、也能查看接口文档。
 - **`migrations/` 是数据库结构的唯一真相**：表结构的每次变化都是一个带版本号的 SQL 文件，靠 golang-migrate 显式执行，绝不在程序启动时偷偷改表。
 
 ### 重建路线图（全 16 篇）
@@ -173,7 +173,7 @@ go-api-template/
 | 1   | 服务能启动     | `go run ./cmd/server` 后访问 `/healthz` 有响应          | [12](./12-main-manual-wiring.md)       |
 | 2   | 连上 MySQL     | 服务启动时数据库连接建立、无连接错误                    | [04](./04-mysql.md)-[05](./05-migrate.md)    |
 | 3   | 迁移执行       | `migrate ... version` 显示版本 1，`users` 表存在        | [05](./05-migrate.md)       |
-| 4   | 生成 protobuf  | `buf generate` 后 `gen/go/user/v1/user.pb.go` 出现      | [06](./06-protobuf-buf.md)       |
+| 4   | 生成 protobuf  | `buf generate` 后 `gen/go/user/v1/user.pb.go` 与 `gen/openapi/openapi.yaml` 出现 | [06](./06-protobuf-buf.md)       |
 | 5   | 注册用户       | 调注册接口返回 access_token 和用户信息                  | [14](./14-run-and-check.md)       |
 | 6   | 登录拿 JWT     | 登录接口返回 JWT                                        | [14](./14-run-and-check.md)       |
 | 7   | 访问受保护接口 | 带 `Authorization: Bearer <token>` 请求成功，不带则 401 | [14](./14-run-and-check.md)       |

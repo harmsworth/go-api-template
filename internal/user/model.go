@@ -21,9 +21,20 @@ type User struct {
 	// DisplayName 用户昵称。
 	DisplayName string `gorm:"size:100;not null;default:''"`
 
+	// Role 是用户角色，当前只有 user 和 admin。
+	// 角色只能由服务端设置，创建/更新接口不接受客户端传入。
+	Role string `gorm:"size:20;not null;default:user"`
+
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }
+
+const (
+	// RoleUser 是普通用户，只能操作自己的资源。
+	RoleUser = "user"
+	// RoleAdmin 是管理员，可以修改和删除其他用户。
+	RoleAdmin = "admin"
+)
 
 // TableName 显式指定表名，避免依赖 GORM 的复数推导。
 func (User) TableName() string { return "users" }

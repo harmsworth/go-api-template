@@ -6,6 +6,7 @@ syntax = "proto3";
 package user.v1;
 
 import "buf/validate/validate.proto";
+import "google/api/annotations.proto";
 import "google/protobuf/empty.proto";
 import "google/protobuf/timestamp.proto";
 
@@ -14,11 +15,14 @@ option go_package = "go-api-template/gen/go/user/v1;userv1";
 // User 是本模板唯一的资源类型。
 // name 是资源名，格式固定为 "users/{id}"（AIP resource name 约定）。
 message User {
-  string name = 1;  // 例如: users/1
+  string name = 1; // 例如: users/1
   string email = 2;
   string display_name = 3;
   google.protobuf.Timestamp create_time = 4;
   google.protobuf.Timestamp update_time = 5;
+  // role 是用户的角色，当前只有 "user" 和 "admin"。
+  // 它只能在服务端赋值，创建/更新接口都不接受客户端传入。
+  string role = 6;
 }
 
 // ---- 标准方法：Create / Get / List / Update / Delete（AIP-131~135）----
@@ -26,8 +30,14 @@ message User {
 message CreateUserRequest {
   string email = 1 [(buf.validate.field).string.email = true];
   // bcrypt 只取前 72 字节，这里在契约层就限制长度。
-  string password = 2 [(buf.validate.field).string = {min_len: 8, max_len: 72}];
-  string display_name = 3 [(buf.validate.field).string = {min_len: 1, max_len: 100}];
+  string password = 2 [(buf.validate.field).string = {
+    min_len: 8
+    max_len: 72
+  }];
+  string display_name = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 100
+  }];
 }
 
 message GetUserRequest {
@@ -36,8 +46,33 @@ message GetUserRequest {
 
 // AIP-158 分页：page_size=0 表示使用服务端默认值（20）。
 message ListUsersRequest {
-  int32 page_size = 1 [(buf.validate.field).int32 = {gte: 0, lte: 100}];
+  int32 page_size = 1 [(buf.validate.field).int32 = {
+    gte: 0
+    lte: 100
+  }];
+  // page_token 是不透明令牌，客户端只能原样回传，不能解析或构造。
   string page_token = 2;
+
+  // 旧版本使用 filter / order_by 字符串 DSL，现已改为独立参数，字段号保留不复用。
+  reserved 3, 4;
+  reserved "filter", "order_by";
+
+  // email 精确匹配。不传（或传空）表示该条件不参与过滤。
+  optional string email = 5 [(buf.validate.field).string.email = true];
+
+  // display_name 精确匹配。不传（或传空）表示该条件不参与过滤。
+  optional string display_name = 6 [(buf.validate.field).string.min_len = 1];
+
+  // sort 指定排序字段，取值为以下之一：
+  //   id | name | email | display_name | create_time | update_time
+  // 其中 name 等价于 id（资源名 users/{id} 按 id 排序）。
+  // 不传时默认 id；传入白名单之外的值返回 400 INVALID_ARGUMENT。
+  string sort = 7;
+
+  // desc 指定排序方向：
+  //   true  = 降序（DESC）
+  //   false = 升序（ASC），默认值；不传等价于 false
+  bool desc = 8;
 }
 
 message ListUsersResponse {
@@ -46,8 +81,12 @@ message ListUsersResponse {
 }
 
 message UpdateUserRequest {
+  // name 是资源名，格式 users/{id}；运行时以 URL 路径为准，body 中的值会被覆盖。
   string name = 1 [(buf.validate.field).string.pattern = "^users/[0-9]+$"];
-  string display_name = 2 [(buf.validate.field).string = {min_len: 1, max_len: 100}];
+  string display_name = 2 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 100
+  }];
 }
 
 message DeleteUserRequest {
@@ -58,8 +97,14 @@ message DeleteUserRequest {
 
 message RegisterRequest {
   string email = 1 [(buf.validate.field).string.email = true];
-  string password = 2 [(buf.validate.field).string = {min_len: 8, max_len: 72}];
-  string display_name = 3 [(buf.validate.field).string = {min_len: 1, max_len: 100}];
+  string password = 2 [(buf.validate.field).string = {
+    min_len: 8
+    max_len: 72
+  }];
+  string display_name = 3 [(buf.validate.field).string = {
+    min_len: 1
+    max_len: 100
+  }];
 }
 
 message LoginRequest {
@@ -70,22 +115,122 @@ message LoginRequest {
 message ChangePasswordRequest {
   string name = 1 [(buf.validate.field).string.pattern = "^users/[0-9]+$"];
   string current_password = 2 [(buf.validate.field).string.min_len = 1];
-  string new_password = 3 [(buf.validate.field).string = {min_len: 8, max_len: 72}];
+  string new_password = 3 [(buf.validate.field).string = {
+    min_len: 8
+    max_len: 72
+  }];
 }
 
-// TokenResponse：注册/登录成功后返回访问令牌和用户信息。
+// RefreshTokenRequest 用 refresh token 换取新的 access token。
+// 轮换成功后旧 refresh token 立即失效，响应里会返回新的 refresh token。
+message RefreshTokenRequest {
+  string refresh_token = 1 [(buf.validate.field).string.min_len = 1];
+}
+
+// LogoutRequest 退出登录：吊销客户端当前持有的 refresh token。
+// 重复调用也返回成功，方便客户端在网络异常后重试。
+message LogoutRequest {
+  string refresh_token = 1 [(buf.validate.field).string.min_len = 1];
+}
+
+// RequestPasswordResetRequest 请求发送重置密码邮件。
+// 无论邮箱是否存在，服务端都返回成功，避免泄露邮箱注册状态。
+message RequestPasswordResetRequest {
+  string email = 1 [(buf.validate.field).string.email = true];
+}
+
+// ResetPasswordRequest 用邮件里的 token 设置新密码。
+message ResetPasswordRequest {
+  string token = 1 [(buf.validate.field).string.min_len = 1];
+  string new_password = 2 [(buf.validate.field).string = {
+    min_len: 8
+    max_len: 72
+  }];
+}
+
+// TokenResponse：注册/登录/刷新成功后返回令牌和用户信息。
 message TokenResponse {
   string access_token = 1;
   User user = 2;
+  string refresh_token = 3;
 }
 
+// UserService 提供 User 资源的标准方法，以及注册、登录、凭据刷新与密码重置等动作。
+// 每个 RPC 的 google.api.http 注解只用于生成 OpenAPI 文档，运行时路由见 internal/app/router.go。
 service UserService {
-  rpc CreateUser(CreateUserRequest) returns (User);
-  rpc GetUser(GetUserRequest) returns (User);
-  rpc ListUsers(ListUsersRequest) returns (ListUsersResponse);
-  rpc UpdateUser(UpdateUserRequest) returns (User);
-  rpc DeleteUser(DeleteUserRequest) returns (google.protobuf.Empty);
-  rpc Register(RegisterRequest) returns (TokenResponse);
-  rpc Login(LoginRequest) returns (TokenResponse);
-  rpc ChangePassword(ChangePasswordRequest) returns (google.protobuf.Empty);
+  // CreateUser 在 users 集合中创建用户（公开接口）。
+  rpc CreateUser(CreateUserRequest) returns (User) {
+    option (google.api.http) = {
+      post: "/api/v1/users"
+      body: "*"
+    };
+  }
+  // GetUser 按资源名 users/{id} 读取用户（需要登录）。
+  rpc GetUser(GetUserRequest) returns (User) {
+    option (google.api.http) = {get: "/api/v1/{name=users/*}"};
+  }
+  // ListUsers 分页列出用户，支持 email/displayName 过滤与 sort/desc 排序（需要登录）。
+  rpc ListUsers(ListUsersRequest) returns (ListUsersResponse) {
+    option (google.api.http) = {get: "/api/v1/users"};
+  }
+  // UpdateUser 更新用户的显示名；仅本人或管理员可操作。
+  rpc UpdateUser(UpdateUserRequest) returns (User) {
+    option (google.api.http) = {
+      patch: "/api/v1/{name=users/*}"
+      body: "*"
+    };
+  }
+  // DeleteUser 删除用户；仅本人或管理员可操作。
+  rpc DeleteUser(DeleteUserRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {delete: "/api/v1/{name=users/*}"};
+  }
+  // Register 注册新用户并直接返回 access token 与 refresh token。
+  rpc Register(RegisterRequest) returns (TokenResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/auth/register"
+      body: "*"
+    };
+  }
+  // Login 校验邮箱密码并返回一对新的 token。
+  rpc Login(LoginRequest) returns (TokenResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/auth/login"
+      body: "*"
+    };
+  }
+  // Refresh 用 refresh token 换取新令牌；轮换后旧 refresh token 立即失效。
+  rpc Refresh(RefreshTokenRequest) returns (TokenResponse) {
+    option (google.api.http) = {
+      post: "/api/v1/auth/refresh"
+      body: "*"
+    };
+  }
+  // Logout 吊销当前 refresh token；重复调用同样返回成功。
+  rpc Logout(LogoutRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      post: "/api/v1/auth/logout"
+      body: "*"
+    };
+  }
+  // ChangePassword 修改本人密码，需要提供 currentPassword；仅本人可操作。
+  rpc ChangePassword(ChangePasswordRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      post: "/api/v1/{name=users/*}/password"
+      body: "*"
+    };
+  }
+  // RequestPasswordReset 发送重置密码邮件；邮箱不存在时也返回成功，避免枚举。
+  rpc RequestPasswordReset(RequestPasswordResetRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      post: "/api/v1/auth/request-password-reset"
+      body: "*"
+    };
+  }
+  // ResetPassword 用邮件中的一次性 token 设置新密码。
+  rpc ResetPassword(ResetPasswordRequest) returns (google.protobuf.Empty) {
+    option (google.api.http) = {
+      post: "/api/v1/auth/reset-password"
+      body: "*"
+    };
+  }
 }

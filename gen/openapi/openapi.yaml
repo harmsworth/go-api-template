@@ -1,0 +1,390 @@
+# Generated with protoc-gen-openapi
+# https://github.com/google/gnostic/tree/master/cmd/protoc-gen-openapi
+
+openapi: 3.0.3
+info:
+    title: go-api-template API
+    description: |-
+        UserService 提供 User 资源的标准方法，以及注册、登录、凭据刷新与密码重置等动作。
+         每个 RPC 的 google.api.http 注解只用于生成 OpenAPI 文档，运行时路由见 internal/app/router.go。
+    version: 0.1.0
+paths:
+    /api/v1/auth/login:
+        post:
+            tags:
+                - UserService
+            description: Login 校验邮箱密码并返回一对新的 token。
+            operationId: UserService_Login
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/user.v1.LoginRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/user.v1.TokenResponse'
+    /api/v1/auth/logout:
+        post:
+            tags:
+                - UserService
+            description: Logout 吊销当前 refresh token；重复调用同样返回成功。
+            operationId: UserService_Logout
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/user.v1.LogoutRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+    /api/v1/auth/refresh:
+        post:
+            tags:
+                - UserService
+            description: Refresh 用 refresh token 换取新令牌；轮换后旧 refresh token 立即失效。
+            operationId: UserService_Refresh
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/user.v1.RefreshTokenRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/user.v1.TokenResponse'
+    /api/v1/auth/register:
+        post:
+            tags:
+                - UserService
+            description: Register 注册新用户并直接返回 access token 与 refresh token。
+            operationId: UserService_Register
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/user.v1.RegisterRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/user.v1.TokenResponse'
+    /api/v1/auth/request-password-reset:
+        post:
+            tags:
+                - UserService
+            description: RequestPasswordReset 发送重置密码邮件；邮箱不存在时也返回成功，避免枚举。
+            operationId: UserService_RequestPasswordReset
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/user.v1.RequestPasswordResetRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+    /api/v1/auth/reset-password:
+        post:
+            tags:
+                - UserService
+            description: ResetPassword 用邮件中的一次性 token 设置新密码。
+            operationId: UserService_ResetPassword
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/user.v1.ResetPasswordRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+    /api/v1/users:
+        get:
+            tags:
+                - UserService
+            description: ListUsers 分页列出用户，支持 email/displayName 过滤与 sort/desc 排序（需要登录）。
+            operationId: UserService_ListUsers
+            parameters:
+                - name: pageSize
+                  in: query
+                  schema:
+                    type: integer
+                    format: int32
+                - name: pageToken
+                  in: query
+                  description: page_token 是不透明令牌，客户端只能原样回传，不能解析或构造。
+                  schema:
+                    type: string
+                - name: email
+                  in: query
+                  description: email 精确匹配。不传（或传空）表示该条件不参与过滤。
+                  schema:
+                    type: string
+                - name: displayName
+                  in: query
+                  description: display_name 精确匹配。不传（或传空）表示该条件不参与过滤。
+                  schema:
+                    type: string
+                - name: sort
+                  in: query
+                  description: |-
+                    sort 指定排序字段，取值为以下之一：
+                       id | name | email | display_name | create_time | update_time
+                     其中 name 等价于 id（资源名 users/{id} 按 id 排序）。
+                     不传时默认 id；传入白名单之外的值返回 400 INVALID_ARGUMENT。
+                  schema:
+                    type: string
+                - name: desc
+                  in: query
+                  description: |-
+                    desc 指定排序方向：
+                       true  = 降序（DESC）
+                       false = 升序（ASC），默认值；不传等价于 false
+                  schema:
+                    type: boolean
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/user.v1.ListUsersResponse'
+        post:
+            tags:
+                - UserService
+            description: CreateUser 在 users 集合中创建用户（公开接口）。
+            operationId: UserService_CreateUser
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/user.v1.CreateUserRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/user.v1.User'
+    /api/v1/users/{user}:
+        get:
+            tags:
+                - UserService
+            description: GetUser 按资源名 users/{id} 读取用户（需要登录）。
+            operationId: UserService_GetUser
+            parameters:
+                - name: user
+                  in: path
+                  description: The user id.
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/user.v1.User'
+        delete:
+            tags:
+                - UserService
+            description: DeleteUser 删除用户；仅本人或管理员可操作。
+            operationId: UserService_DeleteUser
+            parameters:
+                - name: user
+                  in: path
+                  description: The user id.
+                  required: true
+                  schema:
+                    type: string
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+        patch:
+            tags:
+                - UserService
+            description: UpdateUser 更新用户的显示名；仅本人或管理员可操作。
+            operationId: UserService_UpdateUser
+            parameters:
+                - name: user
+                  in: path
+                  description: The user id.
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/user.v1.UpdateUserRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/user.v1.User'
+    /api/v1/users/{user}/password:
+        post:
+            tags:
+                - UserService
+            description: ChangePassword 修改本人密码，需要提供 currentPassword；仅本人可操作。
+            operationId: UserService_ChangePassword
+            parameters:
+                - name: user
+                  in: path
+                  description: The user id.
+                  required: true
+                  schema:
+                    type: string
+            requestBody:
+                content:
+                    application/json:
+                        schema:
+                            $ref: '#/components/schemas/user.v1.ChangePasswordRequest'
+                required: true
+            responses:
+                "200":
+                    description: OK
+                    content: {}
+components:
+    schemas:
+        user.v1.ChangePasswordRequest:
+            type: object
+            properties:
+                name:
+                    type: string
+                currentPassword:
+                    type: string
+                newPassword:
+                    type: string
+        user.v1.CreateUserRequest:
+            type: object
+            properties:
+                email:
+                    type: string
+                password:
+                    type: string
+                    description: bcrypt 只取前 72 字节，这里在契约层就限制长度。
+                displayName:
+                    type: string
+        user.v1.ListUsersResponse:
+            type: object
+            properties:
+                users:
+                    type: array
+                    items:
+                        $ref: '#/components/schemas/user.v1.User'
+                nextPageToken:
+                    type: string
+        user.v1.LoginRequest:
+            type: object
+            properties:
+                email:
+                    type: string
+                password:
+                    type: string
+        user.v1.LogoutRequest:
+            type: object
+            properties:
+                refreshToken:
+                    type: string
+            description: |-
+                LogoutRequest 退出登录：吊销客户端当前持有的 refresh token。
+                 重复调用也返回成功，方便客户端在网络异常后重试。
+        user.v1.RefreshTokenRequest:
+            type: object
+            properties:
+                refreshToken:
+                    type: string
+            description: |-
+                RefreshTokenRequest 用 refresh token 换取新的 access token。
+                 轮换成功后旧 refresh token 立即失效，响应里会返回新的 refresh token。
+        user.v1.RegisterRequest:
+            type: object
+            properties:
+                email:
+                    type: string
+                password:
+                    type: string
+                displayName:
+                    type: string
+        user.v1.RequestPasswordResetRequest:
+            type: object
+            properties:
+                email:
+                    type: string
+            description: |-
+                RequestPasswordResetRequest 请求发送重置密码邮件。
+                 无论邮箱是否存在，服务端都返回成功，避免泄露邮箱注册状态。
+        user.v1.ResetPasswordRequest:
+            type: object
+            properties:
+                token:
+                    type: string
+                newPassword:
+                    type: string
+            description: ResetPasswordRequest 用邮件里的 token 设置新密码。
+        user.v1.TokenResponse:
+            type: object
+            properties:
+                accessToken:
+                    type: string
+                user:
+                    $ref: '#/components/schemas/user.v1.User'
+                refreshToken:
+                    type: string
+            description: TokenResponse：注册/登录/刷新成功后返回令牌和用户信息。
+        user.v1.UpdateUserRequest:
+            type: object
+            properties:
+                name:
+                    type: string
+                    description: name 是资源名，格式 users/{id}；运行时以 URL 路径为准，body 中的值会被覆盖。
+                displayName:
+                    type: string
+        user.v1.User:
+            type: object
+            properties:
+                name:
+                    type: string
+                email:
+                    type: string
+                displayName:
+                    type: string
+                createTime:
+                    type: string
+                    format: date-time
+                updateTime:
+                    type: string
+                    format: date-time
+                role:
+                    type: string
+                    description: |-
+                        role 是用户的角色，当前只有 "user" 和 "admin"。
+                         它只能在服务端赋值，创建/更新接口都不接受客户端传入。
+            description: |-
+                User 是本模板唯一的资源类型。
+                 name 是资源名，格式固定为 "users/{id}"（AIP resource name 约定）。
+tags:
+    - name: UserService

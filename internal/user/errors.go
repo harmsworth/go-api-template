@@ -21,4 +21,22 @@ var (
 
 	// ErrInvalidPageToken 分页令牌不合法。
 	ErrInvalidPageToken = errors.New("user: invalid page token")
+
+	// ErrInvalidSort 列表排序条件不合法。
+	ErrInvalidSort = errors.New("user: invalid sort")
+
+	// ErrPermissionDenied 当前用户无权操作目标资源。
+	ErrPermissionDenied = errors.New("user: permission denied")
+
+	// ErrInvalidRefreshToken refresh token 无效、已过期或已被轮换。
+	ErrInvalidRefreshToken = errors.New("user: invalid refresh token")
+
+	// ErrRefreshTokenNotFound 是 Repository 内部错误，由 Service 翻译成 ErrInvalidRefreshToken。
+	ErrRefreshTokenNotFound = errors.New("user: refresh token not found")
+
+	// ErrInvalidResetToken 密码重置令牌无效、已过期或已被使用。
+	ErrInvalidResetToken = errors.New("user: invalid reset token")
+
+	// ErrResetTokenNotFound 是 Repository 内部错误，由 Service 翻译成 ErrInvalidResetToken。
+	ErrResetTokenNotFound = errors.New("user: reset token not found")
 )

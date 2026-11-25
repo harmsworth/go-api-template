@@ -38,8 +38,8 @@
 - [ ] 令牌轮换/消费在事务内，重复使用会失败
 - [ ] 改密或重置密码会吊销该用户全部 refresh token
 - [ ] 授权判断在 Service 层，越权返回 `ErrPermissionDenied`
-- [ ] `filter` / `order_by` 走白名单，值使用 `?` 占位符
-- [ ] 游标与 `order_by` 绑定，排序带 id 作为 tie-breaker
+- [ ] 过滤使用固定参数（当前为 `email` / `display_name`），排序 `sort` 走白名单，值使用 `?` 占位符
+- [ ] 游标与 `sort`/`desc` 绑定，排序带 id 作为 tie-breaker
 
 ## 测试
 

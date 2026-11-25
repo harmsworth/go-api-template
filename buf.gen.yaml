@@ -4,3 +4,14 @@ plugins:
   - local: protoc-gen-go
     out: gen/go
     opt: paths=source_relative
+
+  # OpenAPI 3 文档：路径来自 proto 的 google.api.http 注解
+  # 需要 go install github.com/google/gnostic/cmd/protoc-gen-openapi@latest
+  - local: protoc-gen-openapi
+    out: gen/openapi
+    opt:
+      - naming=json
+      - fq_schema_naming=true
+      - title=go-api-template API
+      - version=0.1.0
+      - default_response=false
