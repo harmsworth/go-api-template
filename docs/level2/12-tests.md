@@ -49,7 +49,7 @@ go test ./...
 有 MySQL 时：
 
 ```powershell
-$env:MYSQL_TEST_DSN = "root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&parseTime=True&loc=UTC"
+$env:MYSQL_TEST_DSN = "root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&parseTime=True&loc=UTC&time_zone=%27%2B00%3A00%27"
 go test ./internal/user/ -run "TestUserRepository|TestTokenRepositories" -v
 ```
 
@@ -422,7 +422,7 @@ go test ./...
 有 MySQL：
 
 ```powershell
-$env:MYSQL_TEST_DSN = "root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&parseTime=True&loc=UTC"
+$env:MYSQL_TEST_DSN = "root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&parseTime=True&loc=UTC&time_zone=%27%2B00%3A00%27"
 go test ./internal/user/ -run "TestUserRepository|TestTokenRepositories" -v
 ```
 

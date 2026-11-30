@@ -17,8 +17,13 @@ import (
 // 注意：这里只“连接”，不执行任何 migration（见 docs/architecture.md）。
 func New(cfg *config.Config) (*gorm.DB, error) {
 	db, err := gorm.Open(mysql.Open(cfg.Database.DSN), &gorm.Config{
-		// 慢查询和错误会以 Warn 级别打到标准输出，便于学习时观察 SQL。
-		Logger: logger.Default.LogMode(logger.Warn),
+		// 慢查询和错误会以 Info 级别打到标准输出，便于学习时观察 SQL。
+		Logger: logger.Default.LogMode(logger.Info),
+		// GORM 自动填充 CreatedAt/UpdatedAt 时统一使用 UTC，
+		// 与 DSN 的 loc=UTC + 会话 time_zone='+00:00' 形成双重保障。
+		NowFunc: func() time.Time {
+			return time.Now().UTC()
+		},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("database: 连接 MySQL 失败: %w", err)

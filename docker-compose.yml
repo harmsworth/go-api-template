@@ -8,11 +8,13 @@ services:
     environment:
       MYSQL_ROOT_PASSWORD: "123456"
       MYSQL_DATABASE: todo_x
+      TZ: UTC
     ports:
       - "3306:3306"
     command:
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_unicode_ci
+      - --default-time-zone=+00:00
     volumes:
       - mysql-data:/var/lib/mysql
 

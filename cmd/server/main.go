@@ -45,6 +45,10 @@ import (
 )
 
 func main() {
+	// 统一时区：gin、gorm、slog 在格式化时间时都读取 time.Local。
+	// 数据层已通过 DSN 的 loc=UTC + time_zone='+00:00' 固定为 UTC，这里让日志与之对齐。
+	time.Local = time.UTC
+
 	// -config 支持从任意路径读配置，默认项目根目录下的 configs/config.yaml。
 	configPath := flag.String("config", "configs/config.yaml", "配置文件路径")
 	flag.Parse()

@@ -31,7 +31,7 @@ docker compose up -d
 ### 第 2 步：执行迁移（只需在新库上执行一次）
 
 ```powershell
-migrate -path migrations -database "mysql://root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&parseTime=True&loc=UTC" up
+migrate -path migrations -database "mysql://root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&parseTime=True&loc=UTC&time_zone=%27%2B00%3A00%27" up
 ```
 
 成功输出类似 `1/u create_users`。服务启动**不会**自动执行迁移，这一步必须手动做。
@@ -91,7 +91,7 @@ curl.exe -s -i -X POST http://localhost:8080/api/v1/auth/register -H "Content-Ty
 
 三个细节：资源名是 `users/1`（AIP 资源名，不是裸数字 id）；`accessToken` 是 [09](./09-user-service.md) 的
 Service 经 `TokenIssuer` 签发的 JWT；`createTime`/`updateTime` 是 UTC 的 RFC3339
-（结尾 `Z`，因为 DSN 里 `loc=UTC`）。**你的 token 与时间戳会和示例不同，这是正常的。**
+（结尾 `Z`，因为时间以 UTC 存入 `DATETIME(6)` 列，DSN 的 `loc=UTC` 又按 UTC 解析回来）。**你的 token 与时间戳会和示例不同，这是正常的。**
 
 顺手保存 token（把示例替换成你响应里的 accessToken）：
 

@@ -25,7 +25,7 @@
 | `gofmt -l .` | 列出未格式化的 Go 文件；`gofmt -w <file>` 修复。 |
 | `make test` | `go test ./...`。未设 `MYSQL_TEST_DSN` 时集成测试是 **SKIP**，不是 PASS。 |
 | `go test ./internal/user/ -run TestServiceLoginSuccess -v` | 运行单个测试。`-run` 接受正则，例如 `-run 'TestHandler(List|Get)'`。 |
-| `$env:MYSQL_TEST_DSN="root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&parseTime=True&loc=UTC"; go test ./internal/user/ -run TestUserRepositoryIntegration -v` | 跑真实 MySQL 集成测试（测试会写入并清理数据，可重复执行）。 |
+| `$env:MYSQL_TEST_DSN="root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&parseTime=True&loc=UTC&time_zone=%27%2B00%3A00%27"; go test ./internal/user/ -run TestUserRepositoryIntegration -v` | 跑真实 MySQL 集成测试（测试会写入并清理数据，可重复执行）。 |
 | `make buf-lint` / `make buf-generate` | 校验 proto / 生成 Go 代码到 `gen/go`。生成需要联网拉取 buf.build 上的 protovalidate。 |
 | `curl http://localhost:8080/healthz` | 健康检查，返回 `{"status":"ok"}`。 |
 | `docker exec -it go-api-template-mysql mysql -uroot -p123456 -e "SHOW TABLES FROM todo_x; DESCRIBE todo_x.users;"` | 检查迁移结果与表结构。 |
@@ -39,7 +39,7 @@
 没有 DI 框架，依赖链在一个文件里手工串起来：
 
 ```text
-flag -config → automaxprocs → config.Load → database.New
+time.Local=UTC → flag -config → automaxprocs → config.Load → database.New
   → jwt.New → user.NewRepository / NewRefreshTokenRepository / NewPasswordResetRepository
   → user.NewService → user.NewHandler → user.JWTAuth → app.NewRouter → app.NewServer
   → signal.NotifyContext → 10s 优雅停机

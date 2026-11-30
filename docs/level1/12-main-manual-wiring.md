@@ -97,6 +97,10 @@ import (
 )
 
 func main() {
+	// 统一时区：gin、gorm、slog 在格式化时间时都读取 time.Local。
+	// 数据层已通过 DSN 的 loc=UTC + time_zone='+00:00' 固定为 UTC，这里让日志与之对齐。
+	time.Local = time.UTC
+
 	// -config 支持从任意路径读配置，默认项目根目录下的 configs/config.yaml。
 	configPath := flag.String("config", "configs/config.yaml", "配置文件路径")
 	flag.Parse()
@@ -169,6 +173,9 @@ func main() {
 **初始化顺序 = 依赖方向。**
 逐块看 main() 的顺序，它就是 [11](./11-handler-router.md) 阶段依赖图的拓扑排序：
 
+0. **`time.Local = time.UTC`**：与依赖顺序无关，但必须执行得足够早。gin、gorm、slog
+   在格式化时间时都读取 `time.Local`；设置晚了，启动阶段的部分日志仍是本地时间。
+   数据层已通过 GORM `NowFunc` 写 UTC、DSN 按 UTC 解析，这一行只让日志与数据对齐，不承担数据正确性。
 1. `-config` flag：配置文件路径可以从命令行覆盖，默认 `configs/config.yaml`；
 2. **automaxprocs**：容器里 cgroup 限制了 CPU 配额（比如只给 1 核），
    但 Go 运行时默认按宿主机核数设置 GOMAXPROCS——32 核宿主跑 1 核配额的容器，
@@ -203,7 +210,7 @@ main.go 里连接数据库的注释写着"只连接，不迁移"。schema 变更
 迁移已执行（[05](./05-migrate.md) 阶段 `make migrate-up`，没装 make 就执行 Makefile 里那条原始命令）：
 
 ```powershell
-migrate -path migrations -database "mysql://root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&parseTime=True&loc=UTC" up
+migrate -path migrations -database "mysql://root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&parseTime=True&loc=UTC&time_zone=%27%2B00%3A00%27" up
 ```
 
 然后启动服务：

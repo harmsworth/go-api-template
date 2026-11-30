@@ -5,7 +5,7 @@ import "time"
 // User 是 User 资源的数据库持久化结构（GORM Model）。
 // 它描述“数据库里怎么存”，不承载业务规则；业务规则在 service.go。
 //
-// 注意：字段必须与 migrations/000001_create_users.up.sql 保持一致。
+// 注意：字段必须与 migrations/ 下所有版本的 up.sql 累加后的表结构保持一致。
 // 表结构由 golang-migrate 管理，这里永远不会调用 AutoMigrate。
 type User struct {
 	// ID 是数据库自增主键。

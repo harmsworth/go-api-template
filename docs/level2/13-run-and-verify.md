@@ -40,7 +40,7 @@ Handler/Service/Repository → 业务
 ```powershell
 docker compose up -d
 make migrate-up
-migrate -path migrations -database "mysql://root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&parseTime=True&loc=UTC" version
+migrate -path migrations -database "mysql://root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&parseTime=True&loc=UTC&time_zone=%27%2B00%3A00%27" version
 make run
 ```
 
@@ -382,7 +382,7 @@ buf lint
 数据库版本：
 
 ```powershell
-migrate -path migrations -database "mysql://root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&parseTime=True&loc=UTC" version
+migrate -path migrations -database "mysql://root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&parseTime=True&loc=UTC&time_zone=%27%2B00%3A00%27" version
 ```
 
 期望 `4`。

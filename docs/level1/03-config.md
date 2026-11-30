@@ -108,7 +108,7 @@ server:
   addr: ":8080"
 
 database:
-  dsn: "root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&parseTime=True&loc=UTC"
+  dsn: "root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&parseTime=True&loc=UTC&time_zone=%27%2B00%3A00%27"
 
 jwt:
   secret: "dev-only-secret-change-me"
@@ -122,7 +122,7 @@ jwt:
 
 - `Config` 三个字段对应 YAML 的三个顶层键，靠的是结构体 tag（`` `yaml:"server"` ``）：`yaml.Unmarshal` 按 tag 把 YAML 键填进字段。tag 名和 YAML 键**必须逐字符一致**，这是结构体和配置文件之间唯一的纽带。
 - `ServerConfig.Addr`、`DatabaseConfig.DSN`、`JWTConfig` 三层各自只描述自己那一段——将来加 Redis、加日志配置，就加新的子结构体，`Load` 的骨架不用动。
-- DSN（Data Source Name）是 `go-sql-driver/mysql` 定义的连接字符串语法：`用户名:密码@tcp(主机:端口)/库名?参数`。`parseTime=True` 让 DATE/TIMESTAMP 列扫描进 `time.Time`（GORM 需要），`loc=UTC` 约定时间解释时区，`charset=utf8mb4` 与第 [04](./04-mysql.md) 章建库时的字符集一致。这一串现在看不懂没关系，第 [04](./04-mysql.md) 章还会遇到它。
+- DSN（Data Source Name）是 `go-sql-driver/mysql` 定义的连接字符串语法：`用户名:密码@tcp(主机:端口)/库名?参数`。`parseTime=True` 让 DATETIME 列扫描进 `time.Time`（GORM 需要），`loc=UTC` 让驱动按 UTC 解析 `DATETIME` 字面量，`time_zone=%27%2B00%3A00%27` 会在每个连接上执行 `SET time_zone='+00:00'`、把 MySQL 会话时区固定为 UTC（影响 `NOW()` 等函数与手工 SQL，不改变 `DATETIME` 的存取语义），`charset=utf8mb4` 与第 [04](./04-mysql.md) 章建库时的字符集一致。这一串现在看不懂没关系，第 [04](./04-mysql.md) 章还会遇到它。
 
 ### setDefaults 的意义
 

@@ -100,7 +100,7 @@ go test ./...              # 开始前应当全绿
 ```powershell
 docker compose up -d
 make migrate-up
-migrate -path migrations -database "mysql://root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&parseTime=True&loc=UTC" version
+migrate -path migrations -database "mysql://root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&parseTime=True&loc=UTC&time_zone=%27%2B00%3A00%27" version
 ```
 
 版本说明：
@@ -238,7 +238,7 @@ go test ./...
 如果你是从 V1.0 开始手写：
 
 ```powershell
-migrate -path migrations -database "mysql://root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&parseTime=True&loc=UTC" version
+migrate -path migrations -database "mysql://root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&parseTime=True&loc=UTC&time_zone=%27%2B00%3A00%27" version
 ```
 
 应当输出 `1`（或 `no migration`，如果库是空的）。

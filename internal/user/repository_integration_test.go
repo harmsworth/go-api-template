@@ -18,7 +18,7 @@ import (
 //  1. 本地 MySQL 已启动（docker compose up -d 或本机 MySQL）
 //  2. 迁移已执行（make migrate-up），否则表不存在
 //  3. 设置环境变量 MYSQL_TEST_DSN，例如（PowerShell）：
-//     $env:MYSQL_TEST_DSN = "root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&parseTime=True&loc=UTC"
+//     $env:MYSQL_TEST_DSN = "root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&parseTime=True&loc=UTC&time_zone=%27%2B00%3A00%27"
 //
 // 未设置 MYSQL_TEST_DSN 时测试自动跳过，保证 go test ./... 在任何机器都能通过。
 // 这不是 Testcontainers 那类重量级方案，就是一个“有真实 MySQL 就跑”的普通测试。

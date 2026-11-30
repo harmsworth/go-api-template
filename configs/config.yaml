@@ -5,7 +5,7 @@ server:
   addr: ":8080"
 
 database:
-  dsn: "root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&parseTime=True&loc=UTC"
+  dsn: "root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&parseTime=True&loc=UTC&time_zone=%27%2B00%3A00%27"
 
 jwt:
   secret: "dev-only-secret-change-me"

@@ -57,11 +57,13 @@ services:
     environment:
       MYSQL_ROOT_PASSWORD: "123456"
       MYSQL_DATABASE: todo_x
+      TZ: UTC
     ports:
       - "3306:3306"
     command:
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_unicode_ci
+      - --default-time-zone=+00:00
     volumes:
       - mysql-data:/var/lib/mysql
 
@@ -91,8 +93,13 @@ import (
 // 注意：这里只“连接”，不执行任何 migration（见 docs/architecture.md）。
 func New(cfg *config.Config) (*gorm.DB, error) {
 	db, err := gorm.Open(mysql.Open(cfg.Database.DSN), &gorm.Config{
-		// 慢查询和错误会以 Warn 级别打到标准输出，便于学习时观察 SQL。
-		Logger: logger.Default.LogMode(logger.Warn),
+		// 每条 SQL 都以 Info 级别打到标准输出，便于学习时观察 GORM 生成的语句。
+		Logger: logger.Default.LogMode(logger.Info),
+		// GORM 自动填充 CreatedAt/UpdatedAt 时统一使用 UTC，
+		// 与 DSN 的 loc=UTC + 会话 time_zone='+00:00' 形成双重保障。
+		NowFunc: func() time.Time {
+			return time.Now().UTC()
+		},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("database: 连接 MySQL 失败: %w", err)
@@ -116,14 +123,15 @@ func New(cfg *config.Config) (*gorm.DB, error) {
 
 - **`container_name: go-api-template-mysql`**：给容器固定名字，`docker exec` 时好找。
 - **`MYSQL_ROOT_PASSWORD` / `MYSQL_DATABASE`**：MySQL 官方镜像约定的环境变量——前者设置 root 密码，后者在**数据卷首次初始化时**自动建库。
-- **`command` 的两个参数**：把服务器级默认字符集/排序规则设为 `utf8mb4` / `utf8mb4_unicode_ci`，与第 [03](./03-config.md) 章 DSN 里的 `charset=utf8mb4` 对应，避免中文和 emoji 存不进去。
+- **`TZ` / `command` 的三个参数**：`TZ=UTC` 与 `--default-time-zone=+00:00` 把 MySQL 服务器与会话的默认时区固定为 UTC；`--character-set-server` / `--collation-server` 把服务器级默认字符集/排序规则设为 `utf8mb4` / `utf8mb4_unicode_ci`，与第 [03](./03-config.md) 章 DSN 里的 `charset=utf8mb4` 对应，避免中文和 emoji 存不进去。
 - **`volumes: mysql-data`**：命名卷把数据存在 Docker 管理的卷里，容器删了数据还在；想彻底重来就 `docker compose down -v`（`-v` 会删卷，数据清空）。
 - **密码 `123456` 只属于本地开发**：文件头注释明确了这一点，别学进生产。
 
 ### mysql.go 的关键点
 
 - **`gorm.Open(mysql.Open(cfg.Database.DSN), ...)`**：`mysql.Open` 只是包装 DSN，`gorm.Open` 才真正建连接（内部默认会 ping 一次），失败立刻返回错误——所以这个函数返回成功，就意味着 MySQL 是通的。
-- **`logger.Default.LogMode(logger.Warn)`**：平时安静，出现慢查询或 SQL 错误才打印，学习时能直接看到 GORM 生成的 SQL。
+- **`logger.Default.LogMode(logger.Info)`**：打印每条 SQL，学习时能直接看到 GORM 生成的语句；生产环境可以调成 `Warn`，只看慢查询和错误。
+- **`NowFunc`**：GORM 自动填充 `CreatedAt` / `UpdatedAt` 时调用它，这里固定返回 UTC。换成 `DATETIME(6)` 后，它是时间列唯一的数据来源；DSN 的 `loc=UTC` 只负责把 `DATETIME` 字面量按 UTC 解析回来，`time_zone='+00:00'` 则保证手工 SQL 与 `NOW()` 之类的函数同样落在 UTC。
 - **连接池三件套**（通过 `db.DB()` 拿到底层 `*sql.DB` 再设置）：
   - `SetMaxOpenConns(10)`：最多同时开 10 条连接，防止把 MySQL 打满；
   - `SetMaxIdleConns(5)`：空闲时保留 5 条复用，避免每次请求都重新握手；

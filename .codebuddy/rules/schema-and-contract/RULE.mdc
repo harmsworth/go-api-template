@@ -13,7 +13,7 @@ enabled: true
 - 文件命名固定为 `{6 位版本号}_{snake_case 描述}.up.sql` / `.down.sql`，版本号连续递增。
 - **每个 up 必须有能完全抵消它的 down**：建表 ↔ 删表、加列 ↔ 删列、加索引 ↔ 删索引。只写 up 的迁移不可接受。
 - 已提交/已应用的迁移文件只读。修正错误要新增下一个版本，不得改写历史文件（`schema_migrations` 只认版本号，改写会导致不同环境 schema 分叉）。
-- DDL 使用 `utf8mb4`；时间列沿用 `TIMESTAMP(6) DEFAULT CURRENT_TIMESTAMP(6)`（`updated_at` 加 `ON UPDATE CURRENT_TIMESTAMP(6)`）。
+- DDL 使用 `utf8mb4`；时间列沿用 `DATETIME(6)`，只存 UTC 字面量；`created_at` / `updated_at` 由 GORM `NowFunc` 显式写入，不设数据库默认值（漏写直接报错）。
 
 ## Model 与 SQL 的契约
 

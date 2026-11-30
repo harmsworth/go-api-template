@@ -1,6 +1,9 @@
 # 本地开发常用命令。Windows 用户如果没装 make，可以直接复制对应命令到终端执行。
 
 # golang-migrate 使用的 DSN（注意前缀是 mysql://）
+# 不在这里带 time_zone 参数：它的值需要 % 编码（%27%2B00%3A00%27），
+# 在 Windows 下会被 make 调用的 cmd 展开破坏。迁移 DDL 不依赖会话时区；
+# 需要固定会话时区时，按 docs 里的完整命令直接在 PowerShell 中执行。
 MIGRATE_DSN ?= mysql://root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&parseTime=True&loc=UTC
 
 .PHONY: buf-lint buf-generate test lint build run migrate-up migrate-down

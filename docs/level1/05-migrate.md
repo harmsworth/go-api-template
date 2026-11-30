@@ -27,16 +27,16 @@ go install -tags 'mysql' github.com/golang-migrate/migrate/v4/cmd/migrate@latest
 
 ```powershell
 # 1. 升级到最新版本
-migrate -path migrations -database "mysql://root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&parseTime=True&loc=UTC" up
+migrate -path migrations -database "mysql://root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&parseTime=True&loc=UTC&time_zone=%27%2B00%3A00%27" up
 
 # 2. 查看当前版本
-migrate -path migrations -database "mysql://root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&parseTime=True&loc=UTC" version
+migrate -path migrations -database "mysql://root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&parseTime=True&loc=UTC&time_zone=%27%2B00%3A00%27" version
 
 # 3. 回滚一个版本（体验 down 文件）
-migrate -path migrations -database "mysql://root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&parseTime=True&loc=UTC" down 1
+migrate -path migrations -database "mysql://root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&parseTime=True&loc=UTC&time_zone=%27%2B00%3A00%27" down 1
 
 # 4. 再升级回去
-migrate -path migrations -database "mysql://root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&parseTime=True&loc=UTC" up
+migrate -path migrations -database "mysql://root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&parseTime=True&loc=UTC&time_zone=%27%2B00%3A00%27" up
 ```
 
 > **参数说明**：`-path migrations` 指迁移文件目录；`-database` 是目标库的 URL——注意前缀 `mysql://` 是 migrate 自己的 URL 格式，去掉它之后的部分与 `config.yaml` 里的 DSN 一模一样（引号必须带，否则 PowerShell 会把 URL 里的 `&` 当成命令语法）。嫌长可以先创建 `Makefile`（第 5 节），然后全部用 `make migrate-up` 等短命令。
@@ -56,13 +56,15 @@ go-api-template/Makefile
 ```sql
 -- 创建 users 表：第一版唯一的数据表。
 -- 字段必须与 internal/user/model.go 中的 GORM Model 保持一致。
+-- 时间列统一 DATETIME(6)：只存 UTC 字面量，不做隐式时区转换，且不受 2038 限制。
+-- 写入方负责把时间转成 UTC（见 docs/architecture.md 第 8 节）。
 CREATE TABLE users (
     id            BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     email         VARCHAR(255)    NOT NULL,
     password_hash VARCHAR(255)    NOT NULL,
     display_name  VARCHAR(100)    NOT NULL DEFAULT '',
-    created_at    TIMESTAMP(6)    NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-    updated_at    TIMESTAMP(6)    NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+    created_at    DATETIME(6)     NOT NULL,
+    updated_at    DATETIME(6)     NOT NULL,
     PRIMARY KEY (id),
     UNIQUE KEY idx_users_email (email)
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COLLATE = utf8mb4_unicode_ci;
@@ -83,6 +85,9 @@ DROP TABLE IF EXISTS users;
 # 本地开发常用命令。Windows 用户如果没装 make，可以直接复制对应命令到终端执行。
 
 # golang-migrate 使用的 DSN（注意前缀是 mysql://）
+# 不在这里带 time_zone 参数：它的值需要 % 编码（%27%2B00%3A00%27），
+# 在 Windows 下会被 make 调用的 cmd 展开破坏。迁移 DDL 不依赖会话时区；
+# 需要固定会话时区时，按本文档中的完整命令直接在 PowerShell 中执行。
 MIGRATE_DSN ?= mysql://root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&parseTime=True&loc=UTC
 
 .PHONY: buf-lint buf-generate test lint build run migrate-up migrate-down
@@ -127,7 +132,7 @@ migrate-down:
 - 文件名格式是 `{版本号}_{描述}.up.sql` / `{版本号}_{描述}.down.sql`。版本号（`000001`）决定执行顺序，migrate 按它排序、按它在 `schema_migrations` 表里记账。
 - `up` 是"前进"，`down` 是"后悔药"。**每个 up 必须配一个能抵消它的 down**——只写 up 不写 down 的迁移，等于宣告"这个变更多少都不能撤销"。
 - 表名 `users`、字段 `email`/`password_hash`/`display_name`/`created_at`/`updated_at` 与后续章节将创建的 GORM Model（`internal/user/model.go`，见路线图第 [08](./08-user-model-repository.md) 章）**一一对应**：GORM 的命名策略把 Go 的驼峰字段映射成 snake_case 列名（`PasswordHash` → `password_hash`），`TableName()` 方法显式指定表名 `users`；唯一索引名 `idx_users_email` 也与 model 上 `uniqueIndex:idx_users_email` 的声明一致。此刻 model 文件还不存在，先记住这条契约：**改其中一边，必须同时改另一边**。
-- 细节上为什么 `created_at`/`updated_at` 用 `TIMESTAMP(6)` + `DEFAULT CURRENT_TIMESTAMP(6)`：微秒精度 + 数据库自动维护时间戳，与 GORM 自动填充的时间一致；`ON UPDATE CURRENT_TIMESTAMP(6)` 让 `updated_at` 在行被 UPDATE 时自动刷新。
+- 细节上为什么 `created_at`/`updated_at` 用 `DATETIME(6)` 且不带默认值：`DATETIME` 只存 UTC 字面量、不做隐式时区转换，也没有 `TIMESTAMP` 的 2038 上限；时间由 GORM 的 `NowFunc` 统一以 UTC 写入，列上不设 `DEFAULT` / `ON UPDATE`，漏写时直接报错，避免应用时钟与数据库时钟两个来源。
 
 ### Makefile 逐个 target 解释
 
@@ -156,7 +161,7 @@ migrate-down:
 ## 7. 做一个小检查
 
 ```powershell
-migrate -path migrations -database "mysql://root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&parseTime=True&loc=UTC" version
+migrate -path migrations -database "mysql://root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&parseTime=True&loc=UTC&time_zone=%27%2B00%3A00%27" version
 docker exec -it local-mysql mysql -uroot -p123456 -e "SHOW TABLES FROM todo_x; DESCRIBE todo_x.users;"
 ```
 

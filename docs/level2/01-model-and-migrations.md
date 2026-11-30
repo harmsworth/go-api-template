@@ -74,7 +74,7 @@ make migrate-up
 写完迁移后再执行一次，确认版本：
 
 ```powershell
-migrate -path migrations -database "mysql://root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&parseTime=True&loc=UTC" version
+migrate -path migrations -database "mysql://root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&parseTime=True&loc=UTC&time_zone=%27%2B00%3A00%27" version
 ```
 
 期望版本是 `4`（如果从 V1.0 开始，依次执行到 2、3、4）。
@@ -175,9 +175,9 @@ CREATE TABLE refresh_tokens (
     id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     user_id    BIGINT UNSIGNED NOT NULL,
     token_hash CHAR(64)        NOT NULL,
-    expires_at TIMESTAMP(6)    NOT NULL,
-    created_at TIMESTAMP(6)    NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
-    revoked_at TIMESTAMP(6)    NULL,
+    expires_at DATETIME(6)     NOT NULL,
+    created_at DATETIME(6)     NOT NULL,
+    revoked_at DATETIME(6)     NULL,
     PRIMARY KEY (id),
     UNIQUE KEY idx_refresh_tokens_token_hash (token_hash),
     KEY idx_refresh_tokens_user_id (user_id),
@@ -201,9 +201,9 @@ CREATE TABLE password_reset_tokens (
     id         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
     user_id    BIGINT UNSIGNED NOT NULL,
     token_hash CHAR(64)        NOT NULL,
-    expires_at TIMESTAMP(6)    NOT NULL,
-    used_at    TIMESTAMP(6)    NULL,
-    created_at TIMESTAMP(6)    NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    expires_at DATETIME(6)     NOT NULL,
+    used_at    DATETIME(6)     NULL,
+    created_at DATETIME(6)     NOT NULL,
     PRIMARY KEY (id),
     UNIQUE KEY idx_password_reset_tokens_token_hash (token_hash),
     KEY idx_password_reset_tokens_user_id (user_id),
@@ -284,6 +284,13 @@ model.go              Role string `gorm:"size:20;not null;default:user"`
 
 如果不一致，`Save` 时可能写到不存在的列，或者读不到值。
 
+### 6.5 为什么时间列用 `DATETIME(6)` 而不是 `TIMESTAMP(6)`
+
+- `TIMESTAMP` 内部是 32 位秒数，2038 年溢出；`DATETIME` 支持到 9999 年。
+- `TIMESTAMP` 会按会话时区自动换算，时区责任一半在数据库；`DATETIME` 只存字面量，时区责任完全在应用。
+- 本项目由 GORM 的 `NowFunc` 统一写 UTC，迁移里不设 `DEFAULT` / `ON UPDATE`，漏写时间会直接报错，避免应用时钟与数据库时钟两个来源。
+- 连接仍需 `parseTime=True&loc=UTC`，让驱动把 `DATETIME` 按 UTC 解析成 `time.Time`。
+
 ---
 
 ## 7. 做一个小检查
@@ -292,7 +299,7 @@ model.go              Role string `gorm:"size:20;not null;default:user"`
 
 ```powershell
 make migrate-up
-migrate -path migrations -database "mysql://root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&parseTime=True&loc=UTC" version
+migrate -path migrations -database "mysql://root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&parseTime=True&loc=UTC&time_zone=%27%2B00%3A00%27" version
 go build ./...
 ```
 

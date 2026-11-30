@@ -117,7 +117,18 @@ Handler 的 mapError 统一映射：
 统一错误 JSON：{"error": {"code": "...", "message": "..."}}
 ```
 
-## 8. 一句话总结
+## 8. 时间与时区约定
+
+所有持久化时间统一使用 UTC，展示层再按用户时区转换。
+
+- **表结构**：时间列统一 `DATETIME(6)`，只存 UTC 字面量。`DATETIME` 不做隐式时区转换，也不受 `TIMESTAMP` 的 2038 上限约束，时区责任完全在应用层。`created_at` / `updated_at` 由 GORM `NowFunc` 显式写入，列上不设数据库默认值，漏写时直接报错。
+- **数据库连接**：DSN 设置 `parseTime=True&loc=UTC`，让驱动按 UTC 解析 `DATETIME` 字面量；`time_zone=%27%2B00%3A00%27`（即 `SET time_zone='+00:00'`）把每个连接的会话时区固定为 UTC，保证 `NOW()`、`CURRENT_TIMESTAMP` 等函数以及 DBA 手工执行的语句都按 UTC 解释。`docker-compose.yml` 也给 MySQL 配置了 `TZ=UTC` 与 `--default-time-zone=+00:00`。
+- **应用代码**：`time.Now()` 只用于计算时间点（过期、TTL），与进程本地时区无关；需要格式化时统一 `.UTC()`。GORM 通过 `NowFunc` 统一返回 UTC，是 `created_at` / `updated_at` 的唯一来源。
+- **日志**：`main.go` 启动时设置 `time.Local = time.UTC`，因此 gin 访问日志、GORM SQL 日志与 slog 输出都是 UTC，可直接与 API 响应里的 `Z` 时间对应。这一行只影响日志格式，不承担数据正确性。
+- **API 输出**：`google.protobuf.Timestamp` 由 protojson 输出为带 `Z` 的 RFC 3339 字符串，客户端拿到的是绝对时间点。
+- **业务日期**：UTC 的"一天"不等于用户的"一天"。做每日统计、定时提醒时需要额外保存业务时区（IANA ID，如 `Asia/Shanghai`）或业务日期，不能直接拿 UTC 日期当业务日期。
+
+## 9. 一句话总结
 
 > 用最少的文件和最直的依赖方向，把一个"能跑、能测、能讲清楚"的 API 服务组装起来；
 > 每引入一个新东西，都要能回答"它解决什么问题、为什么是现在"。
