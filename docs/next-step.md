@@ -22,20 +22,23 @@
 | 项                        | 状态         | 说明                                                                                                                              |
 | ------------------------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------- |
 | V1.0 基础模板             | 已完成       | tag `v0.1.0`：User CRUD + Register/Login/ChangePassword + JWT + golang-migrate + proto 契约                                         |
-| 资源属主校验（授权）      | **已完成**   | 仅三个写接口：`PATCH /users/:id`、`DELETE /users/:id`、`POST /users/:id/password`。实现记录见 [level2/09-service-authorization.md](./level2/09-service-authorization.md) |
+| 资源属主校验（授权）      | **已完成**   | tag `v0.2.0`。仅三个写接口：`PATCH /users/:id`、`DELETE /users/:id`、`POST /users/:id/password`。实现记录见 [level2/09-service-authorization.md](./level2/09-service-authorization.md) |
 | Refresh Token             | **已完成**   | `refresh_tokens` 表 + `POST /auth/refresh`、`POST /auth/logout`；注册/登录返回双 token，刷新时轮换，旧 token 立即失效 |
 | Password Reset            | **已完成**   | `password_reset_tokens` 表 + `POST /auth/request-password-reset`、`POST /auth/reset-password`；令牌一次性、30 分钟过期，开发环境邮件写日志 |
 | 分页增强（opaque token）  | **已完成**   | page_token 改为 base64 编码的 keyset cursor，不再使用明文 offset；翻页不再执行 COUNT                                                |
 | Filtering / Ordering      | **已完成**   | 列表支持独立参数 `email` / `display_name`（精确匹配，AND）与 `sort` / `desc`（单字段 + 升降序），排序字段走白名单，过滤值走参数占位符 |
 | 角色 / 管理员权限         | **已完成**   | `users.role`（user/admin）；管理员可改、删其他用户，但不能替他人改密码；权限判断在 Service 层返回领域错误                            |
 | OpenAPI 3 文档            | **已完成**   | 由 proto 的 `google.api.http` 注解生成 `gen/openapi/openapi.yaml`，路径与 `router.go` 保持一致                                       |
+| 时间与时区统一            | **已完成**   | tag `v0.4.0`。时间列 `TIMESTAMP(6)` → `DATETIME(6)`，消除 2038 上限与隐式时区转换；GORM `NowFunc` 写 UTC，DSN、容器与日志三处固定 UTC |
 
+> Level 2 六项已全部落地，tag `v0.3.0`：属主校验、Refresh Token、Password Reset、opaque 分页、过滤排序、角色权限。
+>
 > 只读接口 `GET /users` 和 `GET /users/:id` 仍保持"登录即可读"，未做属主授权；是否收紧属于产品决策。
 >
 > 管理员目前没有"提升角色"的 API：模板不内置默认管理员账号，避免默认高权限凭据。
 > 需要管理员时，运维手动执行 `UPDATE users SET role = 'admin' WHERE email = '...'`。
 
-## Level 2：认证与查询的补全
+## Level 2：认证与查询的补全（已完成，tag `v0.3.0`）
 
 | 项                         | 状态与实现说明                                                                                                                                                                                                                                                                 |
 | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
