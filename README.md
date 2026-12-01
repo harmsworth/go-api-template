@@ -42,7 +42,7 @@ make migrate-up
 make run
 
 # 4. 试一下
-curl http://localhost:8080/healthz
+curl http://localhost:9090/healthz
 ```
 
 注册 / 登录 / 访问受保护接口的完整 curl 流程见 [docs/level1/14-run-and-check.md](docs/level1/14-run-and-check.md)。

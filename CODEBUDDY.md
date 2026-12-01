@@ -27,7 +27,7 @@
 | `go test ./internal/user/ -run TestServiceLoginSuccess -v` | 运行单个测试。`-run` 接受正则，例如 `-run 'TestHandler(List|Get)'`。 |
 | `$env:MYSQL_TEST_DSN="root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&parseTime=True&loc=UTC&time_zone=%27%2B00%3A00%27"; go test ./internal/user/ -run TestUserRepositoryIntegration -v` | 跑真实 MySQL 集成测试（测试会写入并清理数据，可重复执行）。 |
 | `make buf-lint` / `make buf-generate` | 校验 proto / 生成 Go 代码到 `gen/go`。生成需要联网拉取 buf.build 上的 protovalidate。 |
-| `curl http://localhost:8080/healthz` | 健康检查，返回 `{"status":"ok"}`。 |
+| `curl http://localhost:9090/healthz` | 健康检查，返回 `{"status":"ok"}`。 |
 | `docker exec -it go-api-template-mysql mysql -uroot -p123456 -e "SHOW TABLES FROM todo_x; DESCRIBE todo_x.users;"` | 检查迁移结果与表结构。 |
 
 项目级斜杠命令：`/verify`（格式 + vet + 测试 + buf lint）、`/gen`（lint → generate → build）、`/migrate-new`（生成成对迁移）、`/api-check`（proto 与路由漂移比对）。定义在 `.codebuddy/commands/`。

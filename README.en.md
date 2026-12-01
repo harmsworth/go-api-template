@@ -43,7 +43,7 @@ make migrate-up
 make run
 
 # 4. Try it
-curl http://localhost:8080/healthz
+curl http://localhost:9090/healthz
 ```
 
 The full curl flow for register / login / accessing protected endpoints is in [docs/level1/14-run-and-check.md](docs/level1/14-run-and-check.md).

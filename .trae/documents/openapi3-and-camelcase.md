@@ -343,7 +343,7 @@ go test ./internal/user/ -run TestHandlerListUsers -v
 6. 手工冒烟（可选，需要 MySQL）：
 
 ```powershell
-curl.exe -s "http://localhost:8080/api/v1/users?pageSize=2" -H "Authorization: Bearer $token"
+curl.exe -s "http://localhost:9090/api/v1/users?pageSize=2" -H "Authorization: Bearer $token"
 ```
 
 返回 200；换成 `page_size=2` 时应按默认值返回 20 条（参数被忽略，不再报错）。

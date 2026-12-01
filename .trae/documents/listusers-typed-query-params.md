@@ -380,19 +380,19 @@ Select-String -Path proto\user\v1\user.proto,internal\user\*.go,docs\**\*.md,COD
 
 ```powershell
 # 登录拿 token
-curl.exe -s -X POST http://localhost:8080/api/v1/auth/login -H "Content-Type: application/json" -d '{\"email\":\"alice@example.com\",\"password\":\"password123\"}'
+curl.exe -s -X POST http://localhost:9090/api/v1/auth/login -H "Content-Type: application/json" -d '{\"email\":\"alice@example.com\",\"password\":\"password123\"}'
 
 # AND 过滤 + 排序
-curl.exe "http://localhost:8080/api/v1/users?email=alice%40example.com&displayName=Alice&sort=create_time&desc=true" -H "Authorization: Bearer <token>"
+curl.exe "http://localhost:9090/api/v1/users?email=alice%40example.com&displayName=Alice&sort=create_time&desc=true" -H "Authorization: Bearer <token>"
 
 # 非法 sort → 400 invalid sort
-curl.exe -i "http://localhost:8080/api/v1/users?sort=password" -H "Authorization: Bearer <token>"
+curl.exe -i "http://localhost:9090/api/v1/users?sort=password" -H "Authorization: Bearer <token>"
 
 # 非法 desc → 400 desc must be a boolean
-curl.exe -i "http://localhost:8080/api/v1/users?desc=maybe" -H "Authorization: Bearer <token>"
+curl.exe -i "http://localhost:9090/api/v1/users?desc=maybe" -H "Authorization: Bearer <token>"
 
 # 非法 email 格式 → 400（protovalidate）
-curl.exe -i "http://localhost:8080/api/v1/users?email=not-an-email" -H "Authorization: Bearer <token>"
+curl.exe -i "http://localhost:9090/api/v1/users?email=not-an-email" -H "Authorization: Bearer <token>"
 ```
 
 再验证 `pageToken` 仍与排序绑定：用 `sort=id` 拿到的 token 配 `sort=email&desc=true` 请求，应返回 400 `invalid page token`。

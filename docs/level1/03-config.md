@@ -53,7 +53,7 @@ type Config struct {
 }
 
 type ServerConfig struct {
-	// Addr 是 HTTP 监听地址，例如 ":8080"。
+	// Addr 是 HTTP 监听地址，例如 ":9090"。
 	Addr string `yaml:"addr"`
 }
 
@@ -87,7 +87,7 @@ func Load(path string) (*Config, error) {
 // 显式写在这里，而不是散落在使用方代码里。
 func setDefaults(cfg *Config) {
 	if cfg.Server.Addr == "" {
-		cfg.Server.Addr = ":8080"
+		cfg.Server.Addr = ":9090"
 	}
 	if cfg.JWT.TTLHours <= 0 {
 		cfg.JWT.TTLHours = 24
@@ -105,7 +105,7 @@ func setDefaults(cfg *Config) {
 # 生产环境的敏感信息（如 DSN 密码、JWT secret）不应放在配置文件里，
 # 见 docs/next-step.md 的升级方向。
 server:
-  addr: ":8080"
+  addr: ":9090"
 
 database:
   dsn: "root:123456@tcp(localhost:3306)/todo_x?charset=utf8mb4&parseTime=True&loc=UTC&time_zone=%27%2B00%3A00%27"

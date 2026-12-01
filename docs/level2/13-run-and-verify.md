@@ -63,7 +63,7 @@ make run
 ### 5.1 健康检查
 
 ```powershell
-curl.exe http://localhost:8080/healthz
+curl.exe http://localhost:9090/healthz
 ```
 
 期望：
@@ -75,7 +75,7 @@ curl.exe http://localhost:8080/healthz
 ### 5.2 注册并拿到双 token
 
 ```powershell
-curl.exe -X POST http://localhost:8080/api/v1/auth/register `
+curl.exe -X POST http://localhost:9090/api/v1/auth/register `
   -H "Content-Type: application/json" `
   -d '{\"email\":\"level2@example.com\",\"password\":\"password123\",\"displayName\":\"Level2\"}'
 ```
@@ -100,7 +100,7 @@ curl.exe -X POST http://localhost:8080/api/v1/auth/register `
 ### 5.3 刷新并验证旧 token 失效
 
 ```powershell
-curl.exe -X POST http://localhost:8080/api/v1/auth/refresh `
+curl.exe -X POST http://localhost:9090/api/v1/auth/refresh `
   -H "Content-Type: application/json" `
   -d '{\"refreshToken\":\"<上一步的 refreshToken>\"}'
 ```
@@ -113,7 +113,7 @@ curl.exe -X POST http://localhost:8080/api/v1/auth/refresh `
 再用**旧** refresh token 调一次：
 
 ```powershell
-curl.exe -i -X POST http://localhost:8080/api/v1/auth/refresh `
+curl.exe -i -X POST http://localhost:9090/api/v1/auth/refresh `
   -H "Content-Type: application/json" `
   -d '{\"refreshToken\":\"<旧 refreshToken>\"}'
 ```
@@ -130,7 +130,7 @@ HTTP/1.1 401 Unauthorized
 用 5.3 拿到的新 `refreshToken`：
 
 ```powershell
-curl.exe -X POST http://localhost:8080/api/v1/auth/logout `
+curl.exe -X POST http://localhost:9090/api/v1/auth/logout `
   -H "Content-Type: application/json" `
   -d '{\"refreshToken\":\"<5.3 的新 refreshToken>\"}'
 ```
@@ -140,7 +140,7 @@ curl.exe -X POST http://localhost:8080/api/v1/auth/logout `
 退出后再用同一个 refresh token 刷新：
 
 ```powershell
-curl.exe -i -X POST http://localhost:8080/api/v1/auth/refresh `
+curl.exe -i -X POST http://localhost:9090/api/v1/auth/refresh `
   -H "Content-Type: application/json" `
   -d '{\"refreshToken\":\"<刚才用于退出的 refreshToken>\"}'
 ```
@@ -150,7 +150,7 @@ curl.exe -i -X POST http://localhost:8080/api/v1/auth/refresh `
 重复退出应当幂等成功：
 
 ```powershell
-curl.exe -i -X POST http://localhost:8080/api/v1/auth/logout `
+curl.exe -i -X POST http://localhost:9090/api/v1/auth/logout `
   -H "Content-Type: application/json" `
   -d '{\"refreshToken\":\"<刚才用于退出的 refreshToken>\"}'
 ```
@@ -162,7 +162,7 @@ curl.exe -i -X POST http://localhost:8080/api/v1/auth/logout `
 请求重置：
 
 ```powershell
-curl.exe -X POST http://localhost:8080/api/v1/auth/request-password-reset `
+curl.exe -X POST http://localhost:9090/api/v1/auth/request-password-reset `
   -H "Content-Type: application/json" `
   -d '{\"email\":\"level2@example.com\"}'
 ```
@@ -178,7 +178,7 @@ password reset mail (dev) to=level2@example.com token=xxxxx
 复制 token，调用重置：
 
 ```powershell
-curl.exe -X POST http://localhost:8080/api/v1/auth/reset-password `
+curl.exe -X POST http://localhost:9090/api/v1/auth/reset-password `
   -H "Content-Type: application/json" `
   -d '{\"token\":\"<日志里的 token>\",\"newPassword\":\"new-password\"}'
 ```
@@ -188,7 +188,7 @@ curl.exe -X POST http://localhost:8080/api/v1/auth/reset-password `
 验证旧密码失效：
 
 ```powershell
-curl.exe -i -X POST http://localhost:8080/api/v1/auth/login `
+curl.exe -i -X POST http://localhost:9090/api/v1/auth/login `
   -H "Content-Type: application/json" `
   -d '{\"email\":\"level2@example.com\",\"password\":\"password123\"}'
 ```
@@ -198,7 +198,7 @@ curl.exe -i -X POST http://localhost:8080/api/v1/auth/login `
 验证新密码可用：
 
 ```powershell
-curl.exe -X POST http://localhost:8080/api/v1/auth/login `
+curl.exe -X POST http://localhost:9090/api/v1/auth/login `
   -H "Content-Type: application/json" `
   -d '{\"email\":\"level2@example.com\",\"password\":\"new-password\"}'
 ```
@@ -208,7 +208,7 @@ curl.exe -X POST http://localhost:8080/api/v1/auth/login `
 重复使用同一个 reset token：
 
 ```powershell
-curl.exe -i -X POST http://localhost:8080/api/v1/auth/reset-password `
+curl.exe -i -X POST http://localhost:9090/api/v1/auth/reset-password `
   -H "Content-Type: application/json" `
   -d '{\"token\":\"<刚才的 token>\",\"newPassword\":\"another-password\"}'
 ```
@@ -220,7 +220,7 @@ curl.exe -i -X POST http://localhost:8080/api/v1/auth/reset-password `
 用新登录拿到的 `accessToken`：
 
 ```powershell
-curl.exe "http://localhost:8080/api/v1/users?pageSize=2" `
+curl.exe "http://localhost:9090/api/v1/users?pageSize=2" `
   -H "Authorization: Bearer <accessToken>"
 ```
 
@@ -232,35 +232,35 @@ curl.exe "http://localhost:8080/api/v1/users?pageSize=2" `
 把 `nextPageToken` 原样放进下一页：
 
 ```powershell
-curl.exe "http://localhost:8080/api/v1/users?pageSize=2&pageToken=<nextPageToken>" `
+curl.exe "http://localhost:9090/api/v1/users?pageSize=2&pageToken=<nextPageToken>" `
   -H "Authorization: Bearer <accessToken>"
 ```
 
 过滤：
 
 ```powershell
-curl.exe "http://localhost:8080/api/v1/users?email=level2%40example.com" `
+curl.exe "http://localhost:9090/api/v1/users?email=level2%40example.com" `
   -H "Authorization: Bearer <accessToken>"
 ```
 
 两个过滤参数同时传时按 AND 组合：
 
 ```powershell
-curl.exe "http://localhost:8080/api/v1/users?email=level2%40example.com&displayName=Level2" `
+curl.exe "http://localhost:9090/api/v1/users?email=level2%40example.com&displayName=Level2" `
   -H "Authorization: Bearer <accessToken>"
 ```
 
 排序（`sort` + `desc`）：
 
 ```powershell
-curl.exe "http://localhost:8080/api/v1/users?sort=email&desc=true" `
+curl.exe "http://localhost:9090/api/v1/users?sort=email&desc=true" `
   -H "Authorization: Bearer <accessToken>"
 ```
 
 非法字段：
 
 ```powershell
-curl.exe -i "http://localhost:8080/api/v1/users?sort=password" `
+curl.exe -i "http://localhost:9090/api/v1/users?sort=password" `
   -H "Authorization: Bearer <accessToken>"
 ```
 
@@ -273,7 +273,7 @@ curl.exe -i "http://localhost:8080/api/v1/users?sort=password" `
 再注册一个用户：
 
 ```powershell
-curl.exe -X POST http://localhost:8080/api/v1/auth/register `
+curl.exe -X POST http://localhost:9090/api/v1/auth/register `
   -H "Content-Type: application/json" `
   -d '{\"email\":\"other@example.com\",\"password\":\"password123\",\"displayName\":\"Other\"}'
 ```
@@ -282,7 +282,7 @@ curl.exe -X POST http://localhost:8080/api/v1/auth/register `
 用 `users/1` 的 accessToken 改 `users/2`：
 
 ```powershell
-curl.exe -i -X PATCH http://localhost:8080/api/v1/users/2 `
+curl.exe -i -X PATCH http://localhost:9090/api/v1/users/2 `
   -H "Authorization: Bearer <users/1 的 accessToken>" `
   -H "Content-Type: application/json" `
   -d '{\"displayName\":\"Hacked\"}'
@@ -305,7 +305,7 @@ UPDATE users SET role = 'admin' WHERE id = 1;
 不需要重新登录，直接用原来的 accessToken 再改一次：
 
 ```powershell
-curl.exe -X PATCH http://localhost:8080/api/v1/users/2 `
+curl.exe -X PATCH http://localhost:9090/api/v1/users/2 `
   -H "Authorization: Bearer <users/1 的 accessToken>" `
   -H "Content-Type: application/json" `
   -d '{\"displayName\":\"ByAdmin\"}'
@@ -316,7 +316,7 @@ curl.exe -X PATCH http://localhost:8080/api/v1/users/2 `
 管理员改他人密码仍然不行：
 
 ```powershell
-curl.exe -i -X POST http://localhost:8080/api/v1/users/2/password `
+curl.exe -i -X POST http://localhost:9090/api/v1/users/2/password `
   -H "Authorization: Bearer <users/1 的 accessToken>" `
   -H "Content-Type: application/json" `
   -d '{\"currentPassword\":\"password123\",\"newPassword\":\"newpassword456\"}'

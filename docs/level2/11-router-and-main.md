@@ -200,7 +200,7 @@ POST /api/v1/auth/reset-password
 可以用健康检查确认服务活着：
 
 ```powershell
-curl.exe http://localhost:8080/healthz
+curl.exe http://localhost:9090/healthz
 ```
 
 ---

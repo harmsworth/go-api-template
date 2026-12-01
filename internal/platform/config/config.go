@@ -18,7 +18,7 @@ type Config struct {
 }
 
 type ServerConfig struct {
-	// Addr 是 HTTP 监听地址，例如 ":8080"。
+	// Addr 是 HTTP 监听地址，例如 ":9090"。
 	Addr string `yaml:"addr"`
 }
 
@@ -55,7 +55,7 @@ func Load(path string) (*Config, error) {
 // 显式写在这里，而不是散落在使用方代码里。
 func setDefaults(cfg *Config) {
 	if cfg.Server.Addr == "" {
-		cfg.Server.Addr = ":8080"
+		cfg.Server.Addr = ":9090"
 	}
 	if cfg.JWT.TTLHours <= 0 {
 		cfg.JWT.TTLHours = 1

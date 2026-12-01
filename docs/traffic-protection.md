@@ -131,7 +131,7 @@ func NewServer(addr string, handler http.Handler) *Server {
 }
 ```
 
-与独立部署数值相同，但**含义变了**：它们不再是主防线，而是"nginx 失误时的保险"。例如 nginx 重载配置的瞬间、或有人绕过 nginx 直连容器端口（所以 **app 容器绝不能映射 8080 到宿主机公网 IP**）。
+与独立部署数值相同，但**含义变了**：它们不再是主防线，而是"nginx 失误时的保险"。例如 nginx 重载配置的瞬间、或有人绕过 nginx 直连容器端口（所以 **app 容器绝不能映射 9090 到宿主机公网 IP**）。
 
 ### 4.2 nginx 侧配置（第一道防线，主力）
 
@@ -152,7 +152,7 @@ server {
 
     # ---- 转发到 Go ----
     location /api/ {
-        proxy_pass http://app:8080;          # compose 服务名，Docker 内置 DNS
+        proxy_pass http://app:9090;          # compose 服务名，Docker 内置 DNS
         proxy_http_version 1.1;
 
         # 接力规则：proxy 超时 > Go 侧最慢处理时间
@@ -162,7 +162,7 @@ server {
     }
 
     location /healthz {
-        proxy_pass http://app:8080;
+        proxy_pass http://app:9090;
         proxy_read_timeout 5s;               # 探活要快速失败，LB 才能及时摘节点
     }
 }
@@ -213,16 +213,16 @@ SSE、大文件下载、WebSocket 场景下，`WriteTimeout` 会在超时点**�
 
 ```powershell
 # 1. slowloris 模拟（需安装 slowhttptest，或用任何慢速请求工具）
-slowhttptest -c 200 -H -i 10 -r 200 -u http://localhost:8080/healthz -p 3
+slowhttptest -c 200 -H -i 10 -r 200 -u http://localhost:9090/healthz -p 3
 #   -H 慢头部模式；预期：Go 侧 5 秒内掐断，无连接堆积
 
 # 2. 观察连接堆积（另一窗口）
-ss -tan state established '( dport = :8080 or sport = :8080 )' | Measure-Object -Line
-#   或 Windows: netstat -an | findstr :8080
+ss -tan state established '( dport = :9090 or sport = :9090 )' | Measure-Object -Line
+#   或 Windows: netstat -an | findstr :9090
 #   正常压测中该数字稳定；被 slowloris 打挂时只增不减
 
 # 3. 巨型 body 验证 MaxBytesReader
-curl.exe -X POST http://localhost:8080/api/v1/auth/register `
+curl.exe -X POST http://localhost:9090/api/v1/auth/register `
   -H "Content-Type: application/json" `
   --data-binary "@10mb-garbage.bin"
 #   预期：413 Request Entity Too Large（或 400），而非连接挂死

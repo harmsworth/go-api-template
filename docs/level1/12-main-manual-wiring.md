@@ -222,13 +222,13 @@ go run ./cmd/server
 看到这行日志即启动成功：
 
 ```text
-2026/09/24 12:00:00 INFO HTTP server 启动 addr=:8080
+2026/09/24 12:00:00 INFO HTTP server 启动 addr=:9090
 ```
 
 另开一个终端验证健康检查：
 
 ```powershell
-curl.exe -s http://localhost:8080/healthz
+curl.exe -s http://localhost:9090/healthz
 ```
 
 应返回：

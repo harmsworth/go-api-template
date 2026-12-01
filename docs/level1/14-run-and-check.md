@@ -42,12 +42,12 @@ migrate -path migrations -database "mysql://root:123456@tcp(localhost:3306)/todo
 go run ./cmd/server
 ```
 
-看到 `HTTP server 启动 addr=:8080` 即成功。**另开一个终端**继续下面的冒烟。
+看到 `HTTP server 启动 addr=:9090` 即成功。**另开一个终端**继续下面的冒烟。
 
 ### 第 4 步：healthz
 
 ```powershell
-curl.exe -s http://localhost:8080/healthz
+curl.exe -s http://localhost:9090/healthz
 ```
 
 预期响应：
@@ -71,7 +71,7 @@ new-login.json  patch.json        chpwd.json    chpwd-new.json
 
 ```powershell
 Set-Content -Path reg.json -Value '{"email":"smoke@example.com","password":"password123","displayName":"Smoke"}' -Encoding utf8
-curl.exe -s -i -X POST http://localhost:8080/api/v1/auth/register -H "Content-Type: application/json" --data "@reg.json"
+curl.exe -s -i -X POST http://localhost:9090/api/v1/auth/register -H "Content-Type: application/json" --data "@reg.json"
 ```
 
 预期 `HTTP/1.1 200 OK`，响应体（protojson 缩进输出、字段为 camelCase）：
@@ -103,7 +103,7 @@ $token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9....（粘贴你的 accessToken）
 
 ```powershell
 Set-Content -Path bad-email.json -Value '{"email":"not-an-email","password":"password123","displayName":"Smoke"}' -Encoding utf8
-curl.exe -s -X POST http://localhost:8080/api/v1/auth/register -H "Content-Type: application/json" --data "@bad-email.json"
+curl.exe -s -X POST http://localhost:9090/api/v1/auth/register -H "Content-Type: application/json" --data "@bad-email.json"
 ```
 
 预期 400，错误体（message 形如 `email: value must be a valid email address`）：
@@ -138,7 +138,7 @@ curl.exe -s -X POST http://localhost:8080/api/v1/auth/register -H "Content-Type:
 
 ```powershell
 Set-Content -Path login.json -Value '{"email":"smoke@example.com","password":"password123"}' -Encoding utf8
-curl.exe -s -X POST http://localhost:8080/api/v1/auth/login -H "Content-Type: application/json" --data "@login.json"
+curl.exe -s -X POST http://localhost:9090/api/v1/auth/login -H "Content-Type: application/json" --data "@login.json"
 ```
 
 预期 200，响应结构与注册相同（`accessToken` + `user`）。可以刷新 `$token` 变量。
@@ -146,7 +146,7 @@ curl.exe -s -X POST http://localhost:8080/api/v1/auth/login -H "Content-Type: ap
 ### 5.5 无 token 访问受保护接口（401）
 
 ```powershell
-curl.exe -s http://localhost:8080/api/v1/users/1
+curl.exe -s http://localhost:9090/api/v1/users/1
 ```
 
 预期 401：
@@ -165,7 +165,7 @@ curl.exe -s http://localhost:8080/api/v1/users/1
 ### 5.6 带 token 查询用户（200）
 
 ```powershell
-curl.exe -s http://localhost:8080/api/v1/users/1 -H "Authorization: Bearer $token"
+curl.exe -s http://localhost:9090/api/v1/users/1 -H "Authorization: Bearer $token"
 ```
 
 预期 200：
@@ -186,7 +186,7 @@ curl.exe -s http://localhost:8080/api/v1/users/1 -H "Authorization: Bearer $toke
 
 ```powershell
 Set-Content -Path patch.json -Value '{"displayName":"Smoke-2"}' -Encoding utf8
-curl.exe -s -X PATCH http://localhost:8080/api/v1/users/1 -H "Authorization: Bearer $token" -H "Content-Type: application/json" --data "@patch.json"
+curl.exe -s -X PATCH http://localhost:9090/api/v1/users/1 -H "Authorization: Bearer $token" -H "Content-Type: application/json" --data "@patch.json"
 ```
 
 预期 200，`displayName` 已更新、`updateTime` 变化（`createTime` 不变）：
@@ -207,7 +207,7 @@ curl.exe -s -X PATCH http://localhost:8080/api/v1/users/1 -H "Authorization: Bea
 比如 `page1@example.com`、`page2@example.com`），然后：
 
 ```powershell
-curl.exe -s "http://localhost:8080/api/v1/users?pageSize=2" -H "Authorization: Bearer $token"
+curl.exe -s "http://localhost:9090/api/v1/users?pageSize=2" -H "Authorization: Bearer $token"
 ```
 
 预期 200：按 id 升序返回前 2 条，并给出下一页令牌（URL 含 `&` 时必须给整个 URL 加引号）：
@@ -237,7 +237,7 @@ curl.exe -s "http://localhost:8080/api/v1/users?pageSize=2" -H "Authorization: B
 用 `nextPageToken` 翻下一页：
 
 ```powershell
-curl.exe -s "http://localhost:8080/api/v1/users?pageSize=2&pageToken=2" -H "Authorization: Bearer $token"
+curl.exe -s "http://localhost:9090/api/v1/users?pageSize=2&pageToken=2" -H "Authorization: Bearer $token"
 ```
 
 预期返回剩下的 1 条（`users/3`），且 `nextPageToken` 为空串 `""`（表示没有更多页；
@@ -250,7 +250,7 @@ curl.exe -s "http://localhost:8080/api/v1/users?pageSize=2&pageToken=2" -H "Auth
 
 ```powershell
 Set-Content -Path chpwd.json -Value '{"currentPassword":"password123","newPassword":"newpass456"}' -Encoding utf8
-curl.exe -s -i -X POST http://localhost:8080/api/v1/users/1/password -H "Authorization: Bearer $token" -H "Content-Type: application/json" --data "@chpwd.json"
+curl.exe -s -i -X POST http://localhost:9090/api/v1/users/1/password -H "Authorization: Bearer $token" -H "Content-Type: application/json" --data "@chpwd.json"
 ```
 
 预期 200，响应体就是两个大括号（`google.protobuf.Empty` 的 JSON 形式）：
@@ -262,7 +262,7 @@ curl.exe -s -i -X POST http://localhost:8080/api/v1/users/1/password -H "Authori
 用**旧密码**登录，预期 401：
 
 ```powershell
-curl.exe -s -X POST http://localhost:8080/api/v1/auth/login -H "Content-Type: application/json" --data "@login.json"
+curl.exe -s -X POST http://localhost:9090/api/v1/auth/login -H "Content-Type: application/json" --data "@login.json"
 ```
 
 ```json
@@ -278,7 +278,7 @@ curl.exe -s -X POST http://localhost:8080/api/v1/auth/login -H "Content-Type: ap
 
 ```powershell
 Set-Content -Path new-login.json -Value '{"email":"smoke@example.com","password":"newpass456"}' -Encoding utf8
-curl.exe -s -X POST http://localhost:8080/api/v1/auth/login -H "Content-Type: application/json" --data "@new-login.json"
+curl.exe -s -X POST http://localhost:9090/api/v1/auth/login -H "Content-Type: application/json" --data "@new-login.json"
 ```
 
 响应含新的 `accessToken` 与 `user`，与 5.4 结构相同。
